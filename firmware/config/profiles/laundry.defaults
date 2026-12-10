@@ -1,0 +1,2 @@
+# Laundry: washer/dryer detection from MPU-6050 vibration (Poliwhirl).
+CONFIG_TASK_MONITOR_POLIWHIRL=y

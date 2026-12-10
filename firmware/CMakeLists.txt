@@ -13,6 +13,11 @@ endforeach()
 include("${CMAKE_CURRENT_SOURCE_DIR}/tasks/discover.cmake")
 set(SDKCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/config/build/sdkconfig" CACHE FILEPATH "Local project configuration")
 set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_SOURCE_DIR}/config/sdkconfig.defaults" CACHE STRING "Shared project defaults")
+# Device type: a release is installed over the air only by devices of the same profile.
+set(DEVICE_PROFILE "" CACHE STRING "Device profile (config/profiles/<name>.defaults)")
+if(NOT DEVICE_PROFILE MATCHES "^([a-z][a-z0-9-]*)?$")
+    message(FATAL_ERROR "DEVICE_PROFILE must be lowercase letters, digits and dashes")
+endif()
 set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/app/${APP_NAME}")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

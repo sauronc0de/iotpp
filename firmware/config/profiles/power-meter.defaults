@@ -1,0 +1,2 @@
+# Power meter: three-channel rbAmp consumption monitoring (Pikachu).
+CONFIG_TASK_MONITOR_RBAMP=y

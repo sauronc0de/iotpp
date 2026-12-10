@@ -17,13 +17,37 @@ run ota publish   # Copy the last release to the OTA server over SSH
 ```
 
 Default port: `/dev/ttyUSB0`. Override it with `ESPPORT=/dev/ttyUSB1 run esp32 flash`.
+If flashing stops with a serial transfer error, use a lower baud rate:
+`run esp32 flash -b 115200`.
+
+## Device profiles
+
+Each device type is a profile: `firmware/config/profiles/<name>.defaults` selects its
+tasks on top of the shared `firmware/config/sdkconfig.defaults`. Every esp32 and
+ota command works on the profile in `IOTPP_PROFILE` (default `power-meter`):
+
+| Profile | Tasks | Device |
+|---|---|---|
+| `power-meter` | `server_dex`, `ota`, `monitor_rbamp` (Pikachu) | Consumption meter |
+| `laundry` | `server_dex`, `ota`, `monitor_poliwhirl` (Poliwhirl) | Washer/dryer vibration |
+
+```sh
+IOTPP_PROFILE=laundry run esp32 menuconfig      # WiFi, monitoring host, OTA URL, pins
+IOTPP_PROFILE=laundry run esp32 release 1.0.0   # firmware/build/ota/laundry
+IOTPP_PROFILE=laundry run esp32 flash
+```
+
+A profile keeps its local `firmware/config/build/<profile>/sdkconfig` (WiFi credentials
+included, never committed), its build directory `firmware/build/<profile>` and its
+OTA channel: the manifest URL must end in `/<profile>/manifest.json`, and releases
+carry the profile, so a device only installs firmware of its own type.
 
 ## Select device tasks
 
 Run `run esp32 menuconfig` and open **Device tasks** to enable or disable tasks.
 Save, then run `run esp32 build` and flash the resulting firmware. The selection
-is stored in the local `firmware/config/build/sdkconfig`. Fresh configurations enable
-`server_dex`, `monitor_rbamp` and `ota`; other tasks start disabled.
+is stored in the profile's local `sdkconfig`; fresh configurations start from the
+profile defaults.
 
 The menu automatically discovers every `firmware/tasks/<name>/CMakeLists.txt`.
 Adding a new task module makes its checkbox appear on the next configuration or
@@ -47,8 +71,7 @@ against the server's release (`candidate`); the hub colors it.
 
 ```sh
 run esp32 menuconfig                            # Set OTA manifest URL
-run esp32 build -D FIRMWARE_RELEASE=1.0.0 -D OTA_CA_CERT=/path/to/root-ca.crt
-run esp32 release 1.0.1                         # Build + manifest.json in firmware/build/ota
+run esp32 release 1.0.1                         # Build + manifest.json in firmware/build/ota/<profile>
 run dex client mew-status --id 2
 run dex client mew-check --id 2
 run dex client mew-retry --id 2                 # Retry a release that was rolled back
@@ -59,7 +82,7 @@ run dex client mew-config --id 2 --interval 0     # Manual-only checks
 
 The firmware downloads over HTTPS only, from the directory of
 `CONFIG_OTA_MANIFEST_URL`, and trusts the CA embedded at build time
-(`OTA_CA_CERT`). Releases live in `host/data/ota/www/sentinel/` on the server.
+(`OTA_CA_CERT`). Releases live in `host/data/ota/www/sentinel/<profile>/` on the server.
 
 One-time setup on the server (from its clone in `~/workspace/iotpp`):
 
@@ -73,8 +96,8 @@ Then, on the build machine, copy `host/data/ota/tls/ca.crt` from the server and
 flash once over USB with the manifest URL and the CA; later releases go over the air:
 
 ```sh
-# CONFIG_OTA_MANIFEST_URL="https://192.168.1.106:8450/sentinel/manifest.json"
-OTA_CA_CERT=/path/to/ca.crt run esp32 release 1.0.0   # The CA is remembered by CMake
+# CONFIG_OTA_MANIFEST_URL="https://192.168.1.106:8450/sentinel/<profile>/manifest.json"
+OTA_CA_CERT=/path/to/ca.crt run esp32 release 1.0.0   # Remembered by the profile's build
 run esp32 flash                                       # USB, only the first time
 run esp32 release 1.0.1                               # Version must increase
 run ota publish user@server                           # Image first, then manifest
@@ -86,6 +109,22 @@ could never be updated over the air. Keep `host/data/ota/tls/ca.key` safe: it
 reissues the server certificate (for example after an IP change, `run ota setup
 <new-ip>`) without reflashing devices. The WiFi credentials and monitoring host are
 compiled in, so every release must be built with the same local `sdkconfig`.
+
+## Washer/dryer vibration — Poliwhirl (type 61)
+
+`monitor_poliwhirl` reads an MPU-6050 (GY-521) over I2C through its hardware FIFO
+at 250 Hz and summarizes every window (`samplePeriodMs`, 1 s by default) into one
+sample: per-axis mean (with gravity), RMS and peak of the accelerometer and the
+gyroscope, the vibration (RMS of |acceleration|), the dominant frequency and its
+amplitude (Hann-windowed DFT over the first 256 readings), the die temperature and
+the number of readings. Samples are queued for 15 minutes and published in bursts
+(`publishPeriodMs`, 10 s), like Pikachu.
+
+`machine` (None, Washer, Dryer, Both) is `Unknown` for now: this detailed mode
+collects data to choose the detection algorithm. Wiring: VCC to 3V3, GND, SDA and
+SCL to the pins in **Poliwhirl washer/dryer monitoring** (21/22 by default), INT to
+GPIO34 (reserved for wake-on-motion). When the sensor does not answer, the log lists
+the I2C addresses found with the configured pins and with SDA/SCL swapped.
 
 ## Sentinel DEX listener
 

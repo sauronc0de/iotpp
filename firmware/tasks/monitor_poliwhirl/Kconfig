@@ -1,0 +1,50 @@
+menu "Poliwhirl washer/dryer monitoring (MPU-6050)"
+
+    config POLIWHIRL_SDA_GPIO
+        int "I2C SDA GPIO"
+        range 0 33
+        default 21
+
+    config POLIWHIRL_SCL_GPIO
+        int "I2C SCL GPIO"
+        range 0 33
+        default 22
+
+    config POLIWHIRL_I2C_PORT
+        int "I2C controller"
+        range 0 1
+        default 0
+
+    config POLIWHIRL_ADDRESS
+        hex "MPU-6050 7-bit I2C address"
+        range 0x68 0x69
+        default 0x68
+        help
+            0x68 with AD0 low (GY-521 default), 0x69 with AD0 high.
+
+    config POLIWHIRL_PERIPHERAL_ID
+        int "Poliwhirl peripheral instance ID"
+        range 0 255
+        default 3
+
+    config POLIWHIRL_SAMPLE_PERIOD_MS
+        int "Summary window (ms)"
+        range 1000 60000
+        default 1000
+        help
+            The MPU-6050 is read at 250 Hz; each window is summarized into one
+            sample (per-axis mean, RMS and peak, vibration, dominant frequency).
+
+    config POLIWHIRL_PUBLISH_PERIOD_MS
+        int "Monitoring burst period (ms)"
+        range 1000 3600000
+        default 10000
+        help
+            Samples wait in a 15-minute FIFO and are sent in bursts, like Pikachu.
+
+    config POLIWHIRL_PORT
+        int "Monitoring receiver UDP port"
+        range 1 65535
+        default 4444
+
+endmenu

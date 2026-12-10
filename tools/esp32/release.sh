@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build an OTA release and write manifest.json plus the image, ready to copy
-# into the directory the HTTPS manifest URL points at.
-#   run esp32 release 1.0.1 [output-dir]
+# Build an OTA release of the selected profile (IOTPP_PROFILE) and write
+# manifest.json plus the image, ready to copy into the directory the HTTPS
+# manifest URL points at (one directory per profile).
+#   IOTPP_PROFILE=laundry run esp32 release 1.0.1 [output-dir]
 # The CA certificate is remembered in the CMake cache; pass it once with
 #   OTA_CA_CERT=/path/ca.crt run esp32 release 1.0.0
 
@@ -14,12 +15,17 @@ if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; th
     echo "Usage: run esp32 release <major.minor.patch> [output-dir]" >&2
     exit 1
 fi
-out="${2:-$PROJECT_DIR/build/ota}"
-sdkconfig="$PROJECT_DIR/config/build/sdkconfig"
+out="${2:-$PROJECT_DIR/build/ota/$PROFILE}"
+sdkconfig="$SDKCONFIG_FILE"
 
 # A release without a manifest URL could never be updated over the air again.
 if ! grep -q '^CONFIG_TASK_OTA=y' "$sdkconfig" || grep -q '^CONFIG_OTA_MANIFEST_URL=""' "$sdkconfig"; then
     echo "ERROR: enable the ota task and set CONFIG_OTA_MANIFEST_URL first (run esp32 menuconfig)" >&2
+    exit 1
+fi
+# Each profile has its own OTA channel, so other device types never see this image.
+if ! grep -q "^CONFIG_OTA_MANIFEST_URL=\"https://[^\"]*/$PROFILE/manifest.json\"" "$sdkconfig"; then
+    echo "ERROR: CONFIG_OTA_MANIFEST_URL must end in /$PROFILE/manifest.json for profile $PROFILE" >&2
     exit 1
 fi
 
@@ -45,7 +51,7 @@ cat > "$out/manifest.json.tmp" <<EOF
 {
   "schema": 1,
   "application": "sentinel",
-  "device_profile": "",
+  "device_profile": "$PROFILE",
   "chip": "$chip",
   "version": "$version",
   "image": "$name",

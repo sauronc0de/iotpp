@@ -28,6 +28,18 @@ static_assert(CONFIG_OTA_PERIPHERAL_ID != CONFIG_RBAMP_MONITOR_PERIPHERAL_ID,
 #ifdef IOTPP_MONITOR_RBAMP
 #include "monitor_rbamp_task.hpp"
 #endif
+#ifdef IOTPP_MONITOR_POLIWHIRL
+#include "monitor_poliwhirl_task.hpp"
+#if defined(IOTPP_OTA)
+static_assert(CONFIG_POLIWHIRL_PERIPHERAL_ID != CONFIG_OTA_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+#endif
+#if defined(IOTPP_MONITOR_RBAMP)
+static_assert(CONFIG_POLIWHIRL_PERIPHERAL_ID != CONFIG_RBAMP_MONITOR_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+#endif
+#if defined(IOTPP_MONITOR_DOOR)
+static_assert(CONFIG_POLIWHIRL_PERIPHERAL_ID != CONFIG_DOOR_MONITOR_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+#endif
+#endif
 #if defined(IOTPP_MONITOR_DOOR) && defined(IOTPP_MONITOR_RBAMP)
 static_assert(CONFIG_DOOR_MONITOR_PERIPHERAL_ID != CONFIG_RBAMP_MONITOR_PERIPHERAL_ID,
               "DEX peripheral instance IDs must be unique");
@@ -55,7 +67,7 @@ dex::ProcessResult device_info(const dex::Request &request, std::uint8_t *respon
 {
   // All typed peripheral InfoData layouts share the same six-byte representation.
   static_assert(sizeof(dex::Mew::InfoData) == dex::device::TypedInfoEntrySize);
-  std::uint8_t payload[sizeof(dex::device::InfoHeader) + 3 * sizeof(dex::Mew::InfoData)]{};
+  std::uint8_t payload[sizeof(dex::device::InfoHeader) + 4 * sizeof(dex::Mew::InfoData)]{};
   std::size_t size = sizeof(dex::device::InfoHeader);
   std::uint8_t count = 0;
   [[maybe_unused]] const auto append = [&](std::uint8_t id, std::uint8_t type, dex::peripheral::PeripheralCapability capabilities) {
@@ -74,6 +86,9 @@ dex::ProcessResult device_info(const dex::Request &request, std::uint8_t *respon
 #endif
 #ifdef IOTPP_MONITOR_RBAMP
   append(CONFIG_RBAMP_MONITOR_PERIPHERAL_ID, dex::Pikachu::Type, static_cast<Capability>(unsigned(Capability::Monitoring) | unsigned(Capability::Config)));
+#endif
+#ifdef IOTPP_MONITOR_POLIWHIRL
+  append(CONFIG_POLIWHIRL_PERIPHERAL_ID, dex::Poliwhirl::Type, static_cast<Capability>(unsigned(Capability::Monitoring) | unsigned(Capability::Config)));
 #endif
 #ifdef IOTPP_OTA
   append(CONFIG_OTA_PERIPHERAL_ID, dex::Mew::Type, static_cast<Capability>(unsigned(Capability::Actions) | unsigned(Capability::Config)));
@@ -100,8 +115,12 @@ dex::ProcessResult peripheral_request(const dex::Request &request, std::uint8_t 
     if(request.data.data[0] == CONFIG_RBAMP_MONITOR_PERIPHERAL_ID)
       return process_monitor_rbamp_request(request, response, capacity);
 #endif
+#ifdef IOTPP_MONITOR_POLIWHIRL
+    if(request.data.data[0] == CONFIG_POLIWHIRL_PERIPHERAL_ID)
+      return process_monitor_poliwhirl_request(request, response, capacity);
+#endif
   }
-#if defined(IOTPP_MONITOR_DOOR) || defined(IOTPP_MONITOR_RBAMP) || defined(IOTPP_OTA)
+#if defined(IOTPP_MONITOR_DOOR) || defined(IOTPP_MONITOR_RBAMP) || defined(IOTPP_OTA) || defined(IOTPP_MONITOR_POLIWHIRL)
   constexpr auto error = dex::Error::InvalidParameter;
 #else
   constexpr auto error = dex::Error::UnsupportedOperation;

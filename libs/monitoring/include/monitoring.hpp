@@ -49,18 +49,24 @@ inline bool make_basic_sample(const rbamp_async::Reading &reading, std::uint32_t
 }
 
 #pragma pack(push, 1)
-struct BasicHistoryEntry
+template <typename Publication>
+struct HistoryEntry
 {
   std::uint32_t capturedAt; // Monotonic seconds, never transmitted.
-  dex::Pikachu::MonitoringPublication sample;
+  Publication sample;
 };
 #pragma pack(pop)
+using BasicHistoryEntry = HistoryEntry<dex::Pikachu::MonitoringPublication>;
 static_assert(sizeof(BasicHistoryEntry) == 62);
 
-// Single-owner fixed-size FIFO. Storage is allocated once by the application,
-// in PSRAM when available. Neither the ISR nor network callbacks access it.
-class History
+// Single-owner fixed-size FIFO of one publication type. Storage is allocated once
+// by the application, in PSRAM when available. Neither the ISR nor network
+// callbacks access it.
+template <typename Publication>
+class HistoryOf
 {
+  using Entry = HistoryEntry<Publication>;
+
 public:
   static constexpr std::size_t capacity(std::uint32_t samplePeriodMs)
   {
@@ -68,11 +74,11 @@ public:
   }
   static constexpr std::size_t required_bytes(std::uint32_t period)
   {
-    return capacity(period) * sizeof(BasicHistoryEntry);
+    return capacity(period) * sizeof(Entry);
   }
   void initialize(void *storage, std::size_t slots)
   {
-    storage_ = static_cast<BasicHistoryEntry *>(storage);
+    storage_ = static_cast<Entry *>(storage);
     slots_ = slots;
     head_ = count_ = 0;
     headSequence_ = dropped_ = 0;
@@ -83,7 +89,7 @@ public:
   {
     if(storage == nullptr || slots < count_)
       return false;
-    auto *destination = static_cast<BasicHistoryEntry *>(storage);
+    auto *destination = static_cast<Entry *>(storage);
     for(std::size_t i = 0; i < count_; ++i)
       destination[i] = storage_[(head_ + i) % slots_];
     storage_ = destination;
@@ -105,7 +111,7 @@ public:
     dropped_ += expired;
     return expired;
   }
-  void push(const dex::Pikachu::MonitoringPublication &sample, std::uint32_t capturedAt)
+  void push(const Publication &sample, std::uint32_t capturedAt)
   {
     expire(capturedAt);
     if(count_ == slots_)
@@ -116,7 +122,7 @@ public:
     storage_[(head_ + count_) % slots_] = {capturedAt, sample};
     ++count_;
   }
-  const dex::Pikachu::MonitoringPublication *front() const
+  const Publication *front() const
   {
     return count_ == 0 ? nullptr : &storage_[head_].sample;
   }
@@ -141,9 +147,11 @@ private:
     --count_;
     ++headSequence_;
   }
-  BasicHistoryEntry *storage_ = nullptr;
+  Entry *storage_ = nullptr;
   std::size_t slots_ = 0, head_ = 0, count_ = 0;
   std::uint32_t headSequence_ = 0, dropped_ = 0;
 };
+
+using History = HistoryOf<dex::Pikachu::MonitoringPublication>;
 
 } // namespace monitoring

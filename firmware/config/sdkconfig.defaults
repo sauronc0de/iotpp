@@ -1,6 +1,6 @@
-# Shared firmware settings; WiFi credentials are configured locally.
+# Settings shared by every profile (config/profiles/<name>.defaults adds the
+# device-specific tasks). WiFi credentials are configured locally.
 CONFIG_TASK_SERVER_DEX=y
-CONFIG_TASK_MONITOR_RBAMP=y
 CONFIG_TASK_OTA=y
 CONFIG_SENTINEL_UDP_PORT=4444
 CONFIG_MONITOR_HOST="192.168.41.117"
