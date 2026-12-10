@@ -22,6 +22,17 @@ export function DeviceAvatar({ device, size = 36 }) {
     width=${size} height=${size} alt="" loading="lazy" onError=${() => setMissing(name)} />`;
 }
 
+// Picture of a peripheral type: web/img/features/<type name, lowercase>.png
+// (run hub avatars); the generic peripheral icon when there is none.
+export function PeripheralIcon({ p, size = 18 }) {
+  const name = p?.typeName?.toLowerCase();
+  const [missing, setMissing] = useState(null);
+  if (!name || missing === name)
+    return html`<${Icon} name="layers" size=${Math.round(size * 0.8)} />`;
+  return html`<img class="peripheral-icon" src=${`/img/features/${encodeURIComponent(name)}.png`}
+    width=${size} height=${size} alt="" loading="lazy" onError=${() => setMissing(name)} />`;
+}
+
 export const StatusBadges = ({ status }) => status ? html`<span class="chips">
     <${EnumBadges} enumName="State" value=${status.state} empty="—" />
     ${status.errors?.length ? html`<${EnumBadges} enumName="Error" value=${status.errors} />` : null}

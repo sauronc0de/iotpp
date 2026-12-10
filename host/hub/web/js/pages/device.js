@@ -5,7 +5,7 @@ import { useStore } from '../store.js';
 import { api } from '../api.js';
 import { navigate, parse, setQuery } from '../router.js';
 import { Icon } from '../components/icons.js';
-import { Badge, Button, Card, DeviceAvatar, EnumBadges, Empty, Segmented, StatusBadges, Tabs, useConfirm, useTicker } from '../components/ui.js';
+import { Badge, Button, Card, DeviceAvatar, EnumBadges, Empty, PeripheralIcon, Segmented, StatusBadges, Tabs, useConfirm, useTicker } from '../components/ui.js';
 import { Value, progressOf } from '../components/value.js';
 import { SchemaForm, defaultOf } from '../components/form.js';
 import { rangeOf } from '../components/chart.js';
@@ -164,7 +164,7 @@ export function DevicePage({ deviceKey }) {
     <${Header} device=${device} />
     ${device.peripherals.length ? html`
       <${Tabs} value=${current?.id} onChange=${(id) => { setTab(id); setQuery({ p: id }); }}
-        tabs=${device.peripherals.map((p) => [p.id, html`<${Icon} name="layers" size=${15} />${peripheralLabel(p)}
+        tabs=${device.peripherals.map((p) => [p.id, html`<${PeripheralIcon} p=${p} size=${22} />${peripheralLabel(p)}
           ${p.status?.notifications?.length ? html`<span class="count">!</span>` : null}`])} />
       ${current ? html`<${PeripheralPanel} key=${current.id} device=${device} p=${current} />` : null}`
     : html`<${Card}><${Empty} icon="layers" title="No peripherals">Query Info to list this device's peripherals.<//><//>`}`;

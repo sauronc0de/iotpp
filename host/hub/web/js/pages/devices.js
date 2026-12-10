@@ -2,7 +2,7 @@ import { html, useState } from '/vendor/preact.js';
 import { useStore } from '../store.js';
 import { api } from '../api.js';
 import { toast } from '../components/toasts.js';
-import { Button, Card, DeviceAvatar, Empty, Modal, StatusBadges, useTicker } from '../components/ui.js';
+import { Button, Card, DeviceAvatar, Empty, Modal, PeripheralIcon, StatusBadges, useTicker } from '../components/ui.js';
 import { ago } from '../schema.js';
 import { DeviceCard, devicesSorted } from './common.js';
 import { navigate } from '../router.js';
@@ -62,7 +62,7 @@ export function Devices() {
           <td class="mono">${d.addressLost ? html`<span class="faint">lost (was ${d.host})</span>` : `${d.host}:${d.port}`}</td>
           <td>${d.firmware || '—'}</td>
           <td><${StatusBadges} status=${d.status} /></td>
-          <td><span class="chips">${d.peripherals.map((p) => html`<span class="peripheral-chip">${p.typeName || '?'} #${p.id}</span>`)}</span></td>
+          <td><span class="chips">${d.peripherals.map((p) => html`<span class="peripheral-chip"><${PeripheralIcon} p=${p} size=${18} />${p.typeName || '?'} #${p.id}</span>`)}</span></td>
           <td class="faint">${ago(d.lastSeen)}</td>
           <td class="num">${d.samples.toLocaleString()}</td>
         </tr>`)}</tbody></table></div>`}

@@ -4,7 +4,7 @@ import { useStore, useLive, lastValue, state } from '../store.js';
 import { command } from '../api.js';
 import { toast } from '../components/toasts.js';
 import { Icon } from '../components/icons.js';
-import { DeviceAvatar, StatusBadges, Badge } from '../components/ui.js';
+import { DeviceAvatar, PeripheralIcon, StatusBadges, Badge } from '../components/ui.js';
 import { TimeChart, Sparkline } from '../components/chart.js';
 import { SEVERITY, ago, signalsOf, formatSignal, colorFor, deviceName } from '../schema.js';
 
@@ -99,7 +99,7 @@ function PeripheralSummary({ device, p }) {
   const signals = signalsOf(device.key, p.id).filter((s) => s.kind !== 'number' || s.unit).slice(0, 3);
   return html`<div class="subcard">
     <div class="row between">
-      <span class="peripheral-chip"><${Icon} name="layers" size=${13} />${p.typeName || 'Unknown'} #${p.id}</span>
+      <span class="peripheral-chip"><${PeripheralIcon} p=${p} size=${20} />${p.typeName || 'Unknown'} #${p.id}</span>
       <${StatusBadges} status=${p.status} />
     </div>
     ${signals.length ? html`<div class="grid" style="grid-template-columns:repeat(${signals.length},1fr);gap:8px;margin-top:8px">

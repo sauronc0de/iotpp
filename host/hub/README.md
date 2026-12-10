@@ -158,12 +158,15 @@ also returns it as `mac` (`a0:dd:6c:79:1b:00`) next to the current `host`.
 
 Databases keyed by IP migrate by themselves the first time each device answers.
 
-## Device pictures
+## Device and peripheral pictures
 
 A device whose name has a picture in `assets/img/<name>.png` shows it, small,
-next to its name (cards, table, device page). After adding or changing one,
-run `run hub avatars` (needs Pillow): it trims the transparent margins and writes
-96×96 copies to `web/img/devices/`, compiled into the hub; then rebuild the hub.
+next to its name (cards, table, device page). A peripheral type with a picture in
+`assets/img/features/<type>.png` (`pikachu.png`…) shows it in the peripheral chips
+and tabs; types without one keep the generic icon. After adding or changing a
+picture, run `run hub avatars` (needs Pillow): it removes a plain background,
+trims the margins and writes 96×96 copies to `web/img/devices/` and
+`web/img/features/`, compiled into the hub; then rebuild the hub.
 
 ## Storage
 

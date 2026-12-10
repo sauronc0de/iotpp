@@ -116,6 +116,7 @@ h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .card.flush { padding: 0; overflow: hidden; }
 .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .device-avatar { flex: none; object-fit: contain; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3)); }
+.peripheral-icon { flex: none; object-fit: contain; margin: -3px 0; }
 .card-head .spacer { flex: 1; }
 .card.link { transition: transform 0.15s, border-color 0.15s; cursor: pointer; color: inherit; display: block; }
 .card.link:hover { transform: translateY(-2px); border-color: var(--border-strong); }
