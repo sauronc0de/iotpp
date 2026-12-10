@@ -4,7 +4,7 @@ import { useStore, useLive, lastValue, state } from '../store.js';
 import { command } from '../api.js';
 import { toast } from '../components/toasts.js';
 import { Icon } from '../components/icons.js';
-import { StatusBadges, Badge } from '../components/ui.js';
+import { DeviceAvatar, StatusBadges, Badge } from '../components/ui.js';
 import { TimeChart, Sparkline } from '../components/chart.js';
 import { SEVERITY, ago, signalsOf, formatSignal, colorFor, deviceName } from '../schema.js';
 
@@ -78,6 +78,7 @@ export function DeviceCard({ device }) {
   return html`<a class=${`card link ${device.online ? '' : 'offline'} ${alert ? 'alert' : ''}`} href=${`#/device/${encodeURIComponent(device.key)}`}>
     <div class="card-head">
       <span class=${`dot ${device.online ? 'on' : 'off'}`}></span>
+      <${DeviceAvatar} device=${device} size=${36} />
       <div class="grow" style="min-width:0">
         <h2 style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${device.name || device.mac || device.key}</h2>
         <div class="small faint mono">${device.mac ? `${device.mac} · ` : ''}${device.addressLost ? 'address lost' : `${device.host}:${device.port}`}${device.firmware ? ` · fw ${device.firmware}` : ''}</div>

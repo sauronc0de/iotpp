@@ -12,6 +12,16 @@ export function EnumBadges({ enumName, value, empty = 'None' }) {
   return html`<span class="chips">${items.map((v) => html`<${Badge} tone=${toneOf(enumName, v)}>${v}<//>`)}</span>`;
 }
 
+// Picture of a device, by its name: web/img/devices/<name>.png (run hub avatars).
+// Devices without a picture show nothing.
+export function DeviceAvatar({ device, size = 36 }) {
+  const name = device?.name;
+  const [missing, setMissing] = useState(null);
+  if (!name || missing === name) return null;
+  return html`<img class="device-avatar" src=${`/img/devices/${encodeURIComponent(name)}.png`}
+    width=${size} height=${size} alt="" loading="lazy" onError=${() => setMissing(name)} />`;
+}
+
 export const StatusBadges = ({ status }) => status ? html`<span class="chips">
     <${EnumBadges} enumName="State" value=${status.state} empty="—" />
     ${status.errors?.length ? html`<${EnumBadges} enumName="Error" value=${status.errors} />` : null}

@@ -2,7 +2,7 @@ import { html, useState } from '/vendor/preact.js';
 import { useStore } from '../store.js';
 import { api } from '../api.js';
 import { toast } from '../components/toasts.js';
-import { Button, Card, Empty, Modal, StatusBadges, useTicker } from '../components/ui.js';
+import { Button, Card, DeviceAvatar, Empty, Modal, StatusBadges, useTicker } from '../components/ui.js';
 import { ago } from '../schema.js';
 import { DeviceCard, devicesSorted } from './common.js';
 import { navigate } from '../router.js';
@@ -57,7 +57,7 @@ export function Devices() {
         <thead><tr><th></th><th>Name</th><th>MAC</th><th>Address</th><th>Firmware</th><th>State</th><th>Peripherals</th><th>Last seen</th><th>Samples</th></tr></thead>
         <tbody>${devices.map((d) => html`<tr class="clickable" onClick=${() => navigate(`/device/${d.key}`)}>
           <td><span class=${`dot ${d.online ? 'on' : 'off'}`}></span></td>
-          <td><strong>${d.name || d.mac || d.key}</strong></td>
+          <td><span class="row" style="gap:8px"><${DeviceAvatar} device=${d} size=${26} /><strong>${d.name || d.mac || d.key}</strong></span></td>
           <td class="mono">${d.mac || html`<span class="faint">not reported</span>`}</td>
           <td class="mono">${d.addressLost ? html`<span class="faint">lost (was ${d.host})</span>` : `${d.host}:${d.port}`}</td>
           <td>${d.firmware || '—'}</td>

@@ -158,6 +158,13 @@ also returns it as `mac` (`a0:dd:6c:79:1b:00`) next to the current `host`.
 
 Databases keyed by IP migrate by themselves the first time each device answers.
 
+## Device pictures
+
+A device whose name has a picture in `assets/img/<name>.png` shows it, small,
+next to its name (cards, table, device page). After adding or changing one,
+run `run hub avatars` (needs Pillow): it trims the transparent margins and writes
+96×96 copies to `web/img/devices/`, compiled into the hub; then rebuild the hub.
+
 ## Storage
 
 SQLite (WAL). Samples live in a narrow `samples(signal, ts, value)` table

@@ -5,7 +5,7 @@ import { useStore } from '../store.js';
 import { api } from '../api.js';
 import { navigate, parse, setQuery } from '../router.js';
 import { Icon } from '../components/icons.js';
-import { Badge, Button, Card, EnumBadges, Empty, Segmented, StatusBadges, Tabs, useConfirm, useTicker } from '../components/ui.js';
+import { Badge, Button, Card, DeviceAvatar, EnumBadges, Empty, Segmented, StatusBadges, Tabs, useConfirm, useTicker } from '../components/ui.js';
 import { Value, progressOf } from '../components/value.js';
 import { SchemaForm, defaultOf } from '../components/form.js';
 import { rangeOf } from '../components/chart.js';
@@ -26,6 +26,7 @@ function Header({ device }) {
     <div class="row between">
       <div class="row">
         <span class=${`dot ${device.online ? 'on' : 'off'}`}></span>
+        <${DeviceAvatar} device=${device} size=${48} />
         ${editing ? html`<input value=${name} onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && save()} autofocus />
           <${Button} icon="check" onClick=${save} />`
         : html`<h1>${device.name || device.mac || device.key}</h1>
