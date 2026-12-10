@@ -179,7 +179,10 @@ menu "rbAmp Pikachu monitoring"
     config RBAMP_MONITOR_PUBLISH_PERIOD_MS
         int "Monitoring burst period (ms)"
         range 1000 3600000
-        default 10000
+        default 1000
+        help
+            How often queued samples are sent. 1000 sends each sample as it is
+            taken; longer periods send bursts (fewer wake-ups, more latency).
 
     config RBAMP_MONITOR_PORT
         int "Monitoring receiver UDP port"

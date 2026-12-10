@@ -117,8 +117,8 @@ at 250 Hz and summarizes every window (`samplePeriodMs`, 1 s by default) into on
 sample: per-axis mean (with gravity), RMS and peak of the accelerometer and the
 gyroscope, the vibration (RMS of |acceleration|), the dominant frequency and its
 amplitude (Hann-windowed DFT over the first 256 readings), the die temperature and
-the number of readings. Samples are queued for 15 minutes and published in bursts
-(`publishPeriodMs`, 10 s), like Pikachu.
+the number of readings. Samples are queued for 15 minutes and published every
+`publishPeriodMs` (1 s by default: each sample as it is taken), like Pikachu.
 
 `machine` (None, Washer, Dryer, Both) is `Unknown` for now: this detailed mode
 collects data to choose the detection algorithm. Wiring: VCC to 3V3, GND, SDA and

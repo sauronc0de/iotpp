@@ -38,9 +38,11 @@ menu "Poliwhirl washer/dryer monitoring (MPU-6050)"
     config POLIWHIRL_PUBLISH_PERIOD_MS
         int "Monitoring burst period (ms)"
         range 1000 3600000
-        default 10000
+        default 1000
         help
-            Samples wait in a 15-minute FIFO and are sent in bursts, like Pikachu.
+            How often queued samples are sent. 1000 sends each sample as it is
+            taken; longer periods send bursts. Samples wait in a 15-minute FIFO
+            while the receiver is unreachable.
 
     config POLIWHIRL_PORT
         int "Monitoring receiver UDP port"
