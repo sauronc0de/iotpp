@@ -1,5 +1,6 @@
 #include "monitor_poliwhirl_task.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <iterator>
@@ -53,7 +54,7 @@ struct Monitor
   std::uint32_t inFlight = 0, sensorErrors = 0;
   bool sendPending = false, draining = false, wiringChecked = false;
   std::int64_t nextNetwork = 0, nextPublish = 0, nextSend = 0, nextAllocation = 0, nextSensor = 0, nextDiagnostics = 0;
-  std::uint32_t accepted = 0, sent = 0, lostWindows = 0;
+  std::uint32_t accepted = 0, sent = 0, lostWindows = 0, closeUs = 0; // closeUs: slowest window close
 
   void restart_window(std::int64_t now)
   {
@@ -67,11 +68,11 @@ struct Monitor
     if(now < nextDiagnostics)
       return;
     nextDiagnostics = now + 30000000;
-    ESP_LOGI(TAG, "Monitoring %s -> %s:%u, window/publish=%u/%u ms; sensor=%s, windows/sent/lost=%u/%u/%u, queued=%u, FIFO overflows=%u, UDP=%s",
+    ESP_LOGI(TAG, "Monitoring %s -> %s:%u, window/publish=%u/%u ms; sensor=%s, windows/sent/lost=%u/%u/%u, queued=%u, FIFO overflows=%u, slowest close=%u us, UDP=%s",
              config.monitoring.enabled ? "enabled" : "disabled", CONFIG_MONITOR_HOST, unsigned(CONFIG_POLIWHIRL_PORT),
              unsigned(config.monitoring.samplePeriodMs), unsigned(config.monitoring.publishPeriodMs),
              sensorReady ? "ready" : "not ready", unsigned(accepted), unsigned(sent), unsigned(lostWindows),
-             unsigned(history.size()), unsigned(sensor.overflows()), collector.ready() ? "ready" : "not ready");
+             unsigned(history.size()), unsigned(sensor.overflows()), unsigned(closeUs), collector.ready() ? "ready" : "not ready");
   }
 
   void configuration(std::int64_t now)
@@ -192,6 +193,7 @@ struct Monitor
       const double rate = seconds > 0 ? window.count() / seconds : dex::Poliwhirl::SensorRateHz;
       history.push({utc, window.summarize(rate, temperature)}, static_cast<std::uint32_t>(now / 1000000));
       ++accepted;
+      closeUs = std::max<std::uint32_t>(closeUs, esp_timer_get_time() - now);
     }
     restart_window(now);
   }

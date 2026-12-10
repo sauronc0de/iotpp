@@ -48,6 +48,7 @@ private:
   i2c_master_bus_handle_t bus_ = nullptr;
   i2c_master_dev_handle_t device_ = nullptr;
   std::uint8_t identity_ = 0;
+  std::size_t fifoBytes_ = 1024;
   std::uint32_t overflows_ = 0;
 };
 // Wiring check: the 7-bit addresses answering on a temporary bus with these

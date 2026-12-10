@@ -105,40 +105,41 @@ public:
   }
 
 private:
-  // Strongest non-DC component of the magnitude (Hann-windowed DFT). O(N²) on
-  // 256 points is a few tens of thousands of multiplications per window.
+  // Strongest non-DC component of the magnitude (Hann-windowed DFT), O(N²) on
+  // 256 points. Single precision only: the ESP32 FPU has no double, and a slow
+  // window close would let the sensor FIFO overflow.
   void dominant(double sampleRateHz, double &frequency, double &amplitude) const
   {
     const std::size_t n = spectrumCount_;
     if(n < 16)
       return;
-    double mean = 0;
+    float mean = 0;
     for(std::size_t i = 0; i < n; ++i)
       mean += spectrum_[i];
     mean /= n;
     float weighted[SpectrumSize];
-    double gain = 0;
+    float gain = 0;
     for(std::size_t i = 0; i < n; ++i)
     {
-      const double w = 0.5 * (1 - std::cos(2 * M_PI * i / (n - 1)));
-      weighted[i] = static_cast<float>((spectrum_[i] - mean) * w);
+      const float w = 0.5f * (1 - std::cos(2 * float(M_PI) * i / (n - 1)));
+      weighted[i] = (spectrum_[i] - mean) * w;
       gain += w;
     }
-    double best = 0;
+    float best = 0;
     std::size_t bestBin = 0;
     for(std::size_t k = 1; k < n / 2; ++k)
     {
-      const double step = 2 * M_PI * k / n, cs = std::cos(step), sn = std::sin(step);
-      double c = 1, s = 0, re = 0, im = 0;
+      const float step = 2 * float(M_PI) * k / n, cs = std::cos(step), sn = std::sin(step);
+      float c = 1, s = 0, re = 0, im = 0;
       for(std::size_t i = 0; i < n; ++i)
       {
         re += weighted[i] * c;
         im -= weighted[i] * s;
-        const double next = c * cs - s * sn;
+        const float next = c * cs - s * sn;
         s = s * cs + c * sn;
         c = next;
       }
-      const double power = re * re + im * im;
+      const float power = re * re + im * im;
       if(power > best)
         best = power, bestBin = k;
     }

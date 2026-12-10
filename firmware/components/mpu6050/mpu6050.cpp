@@ -12,11 +12,12 @@ namespace
 constexpr char Tag[] = "mpu6050";
 constexpr int TimeoutMs = 50;
 constexpr std::size_t ReadingBytes = 12; // Accel XYZ then gyro XYZ, big-endian.
-constexpr std::size_t FifoBytes = 1024;
+constexpr std::size_t FifoBytes = 1024;      // MPU-6050
+constexpr std::size_t SmallFifoBytes = 512;  // MPU-6500 family (WHO_AM_I 0x70) default
 constexpr std::size_t BurstReadings = 10;
 
 // Register map (MPU-6000/6050 Register Map, rev 4.2).
-constexpr std::uint8_t SmplrtDiv = 0x19, ConfigReg = 0x1A, GyroConfig = 0x1B, AccelConfig = 0x1C;
+constexpr std::uint8_t SmplrtDiv = 0x19, ConfigReg = 0x1A, GyroConfig = 0x1B, AccelConfig = 0x1C, AccelConfig2 = 0x1D;
 constexpr std::uint8_t FifoEn = 0x23, IntPinCfg = 0x37, IntEnable = 0x38, IntStatus = 0x3A;
 constexpr std::uint8_t TempOutH = 0x41, SignalPathReset = 0x68, UserCtrl = 0x6A, PwrMgmt1 = 0x6B;
 constexpr std::uint8_t FifoCountH = 0x72, FifoRw = 0x74, WhoAmI = 0x75;
@@ -65,6 +66,9 @@ esp_err_t Sensor::initialize(const Config &config)
       return error;
     }
   }
+  // A reset in the middle of a read leaves the sensor holding SDA low: clock the
+  // bus free before talking to it.
+  i2c_master_bus_reset(bus_);
   error = i2c_master_probe(bus_, config.address, TimeoutMs);
   ESP_LOGI(Tag, "I2C SDA=%d SCL=%d address=0x%02x: %s", int(config.sda), int(config.scl),
            unsigned(config.address), esp_err_to_name(error));
@@ -106,6 +110,11 @@ esp_err_t Sensor::initialize(const Config &config)
   for(const auto &[reg, value] : setup)
     if((error = write(reg, value)) != ESP_OK)
       return error;
+  // Compatible parts (MPU-6500 family) filter the accelerometer separately and
+  // have a smaller FIFO. The register does not exist on a genuine MPU-6050.
+  fifoBytes_ = identity_ == 0x68 ? FifoBytes : SmallFifoBytes;
+  if(identity_ != 0x68 && (error = write(AccelConfig2, 0x02)) != ESP_OK) // Accel DLPF ~99 Hz
+    return error;
   return reset_fifo();
 }
 
@@ -150,10 +159,14 @@ esp_err_t Sensor::read(Reading *readings, std::size_t capacity, std::size_t &cou
     return error;
   const std::size_t bytes = (raw[0] << 8) | raw[1];
   // After an overflow the FIFO holds a partial reading at its head: start over.
-  if((status & FifoOverflow) || bytes >= FifoBytes || bytes % ReadingBytes != 0)
+  // A count that is not a multiple of a reading is normal: the sensor may be
+  // writing one; the partial reading is read next time.
+  if((status & FifoOverflow) || bytes >= fifoBytes_)
   {
     ++overflows_;
     error = reset_fifo();
+    if(error == ESP_OK)
+      error = read_registers(IntStatus, &status, 1); // Drop a flag raised before the reset.
     return error == ESP_OK ? ESP_ERR_INVALID_SIZE : error;
   }
   std::size_t available = std::min(bytes / ReadingBytes, capacity);

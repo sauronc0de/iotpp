@@ -17,8 +17,8 @@ run ota publish   # Copy the last release to the OTA server over SSH
 ```
 
 Default port: `/dev/ttyUSB0`. Override it with `ESPPORT=/dev/ttyUSB1 run esp32 flash`.
-If flashing stops with a serial transfer error, use a lower baud rate:
-`run esp32 flash -b 115200`.
+If flashing stops with a serial transfer error, try another USB cable first (a
+poor cable also floods the boot log with `rst:ets` lines); `-b 115200` is a fallback.
 
 ## Device profiles
 
