@@ -446,6 +446,14 @@ void DeviceManager::on_datagram(const Endpoint &from, dex::CommandId command, co
     apply(*device, command, reply);
     if(command == dex::CommandId::Info)
       device = &identify(*device);
+    else if(command == dex::CommandId::PeripheralMonitoring && !is_mac_key(device->key))
+    {
+      // Not identified yet: ask Info right now, while it is awake. Sleeping
+      // devices publish and go back to sleep, so later polls never reach them.
+      device->infoAt = 0;
+      device->nextPoll = 0;
+      wake_.notify_all();
+    }
   }
   catch(const std::exception &error)
   {

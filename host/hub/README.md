@@ -151,8 +151,10 @@ also returns it as `mac` (`a0:dd:6c:79:1b:00`) next to the current `host`.
   `addressLost` and is no longer polled until it shows up again.
 - A device that comes back online is re-identified at once, so a reused address
   is not mistaken for the board that had it before.
-- Firmware without device identity (no `InfoHeader`), and sleeping devices that
-  never answer `Info`, stay keyed by their address as before.
+- Until a device is identified, every publication it sends triggers an `Info`
+  request at once: sleeping devices answer it in the awake window after
+  publishing (`CONFIG_DOOR_MONITOR_TX_GRACE_MS`), and one answer is enough.
+- Firmware without device identity (no `InfoHeader`) stays keyed by its address.
 
 Databases keyed by IP migrate by themselves the first time each device answers.
 
