@@ -3,7 +3,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
     REQUIRES esp_common
-    PRIV_REQUIRES config_store wifi utc app_update esp_http_client esp_timer esp_system
+    PRIV_REQUIRES config_store wifi utc app_update esp_http_client esp_timer esp_system esp_netif lwip
         esp_partition espressif__cjson mbedtls freertos nvs_flash esp_app_format esp_hw_support log
 )
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)

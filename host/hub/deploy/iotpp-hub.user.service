@@ -1,0 +1,18 @@
+# systemd user unit: run the hub from a clone in ~/workspace/iotpp, without root.
+# Install (`loginctl enable-linger` keeps it running after logout):
+#   run hub build
+#   mkdir -p ~/.config/systemd/user
+#   cp host/hub/deploy/iotpp-hub.user.service ~/.config/systemd/user/iotpp-hub.service
+#   systemctl --user daemon-reload && systemctl --user enable --now iotpp-hub
+# After pulling changes: run hub build && systemctl --user restart iotpp-hub
+# Devices reach the hub on UDP 4444 (DEX); the web UI uses the hub's default port.
+[Unit]
+Description=iotpp hub (DEX IoT manager)
+
+[Service]
+ExecStart=%h/workspace/iotpp/host/build/hub/iotpp-hub --db %h/workspace/iotpp/host/data/iotpp-hub.db
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

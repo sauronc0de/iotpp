@@ -17,7 +17,10 @@ iotpp-hub --help             # All options (ports, DB, polling, retention, --dev
 In the devcontainer, ports `8080/tcp` (web) and `4444/udp` (DEX) are published;
 rebuild the container after pulling this change. Configure the ESP32s'
 `CONFIG_MONITOR_HOST` with the hub machine's LAN IP. On a server, install the
-binary and [deploy/iotpp-hub.service](deploy/iotpp-hub.service).
+binary and [deploy/iotpp-hub.service](deploy/iotpp-hub.service), or run it from a
+clone without root with [deploy/iotpp-hub.user.service](deploy/iotpp-hub.user.service).
+Devices appear on their own: by the startup Info broadcast, or at their first
+monitoring publication.
 
 ## Design: DEX is the single source of truth
 

@@ -17,6 +17,13 @@ enum class Phase : std::uint8_t
   PendingValidation,
   Error
 };
+enum class UpdateState : std::uint8_t
+{
+  Unknown,
+  Current,
+  Outdated,
+  Rejected
+};
 enum class SlotState : std::uint8_t
 {
   Empty,
@@ -49,12 +56,15 @@ struct Status
   std::uint32_t lastCheckUtc = 0;
   char candidate[33]{};
   Slot slots[2]{};
+  UpdateState update = UpdateState::Unknown;
 };
 
 // Restore before starting application tasks; start after shared Wi-Fi initialization.
 esp_err_t initialize();
 esp_err_t start();
-esp_err_t firmware_check(); // Nonblocking; accepted means queued, not installed.
+// Nonblocking; accepted means queued, not installed. retryRejected first forgets
+// the release that was rolled back, so the same image may be installed again.
+esp_err_t firmware_check(bool retryRejected = false);
 esp_err_t configure(Config config);
 Config configuration();
 Status status();

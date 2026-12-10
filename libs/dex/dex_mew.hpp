@@ -8,7 +8,8 @@ namespace dex::Mew
 inline constexpr std::uint8_t Type = 151;
 enum class Action : std::uint8_t
 {
-  FirmwareCheck = 0
+  FirmwareCheck = 0,
+  FirmwareRetry = 1 // Forget the rejected (rolled back) release, then check.
 };
 enum class Phase : std::uint8_t
 {
@@ -20,6 +21,14 @@ enum class Phase : std::uint8_t
   RebootPending,
   PendingValidation,
   Error
+};
+// Running firmware against the server's release, as of the last successful check.
+enum class Update : std::uint8_t
+{
+  Unknown,  // No successful check since boot.
+  Current,  // Running the offered release or a newer one.
+  Outdated, // A newer release is offered but not installed (see lastError).
+  Rejected  // The offered release was rolled back; FirmwareRetry tries it again.
 };
 enum class SlotState : std::uint8_t
 {
@@ -54,6 +63,7 @@ struct StatusData : peripheral::StatusData
   std::uint32_t lastCheckUtc = 0;
   char candidate[33]{};
   std::array<SlotData, 2> slots{};
+  Update update = Update::Unknown;
 };
 struct ConfigData
 {
@@ -66,7 +76,7 @@ struct ActionData
 #pragma pack(pop)
 static_assert(sizeof(InfoData) == 6);
 static_assert(sizeof(SlotData) == 53);
-static_assert(sizeof(StatusData) == 166);
+static_assert(sizeof(StatusData) == 167);
 static_assert(sizeof(ConfigData) == 4);
 
 inline constexpr std::uint32_t MaxCheckIntervalSeconds = 2592000; // 30 days.
@@ -83,11 +93,11 @@ constexpr auto dex_describe(const SlotData *)
 constexpr auto dex_describe(const StatusData *)
 {
   using Self = StatusData;
-  return meta::fields(meta::base<peripheral::StatusData>(), DEX_FIELD(phase),
+  return meta::fields(meta::base<peripheral::StatusData>(), DEX_FIELD(update), DEX_FIELD(phase),
                       DEX_FIELD(lastError).label("Last ESP-IDF error"),
                       DEX_FIELD(downloaded).unit("B"), DEX_FIELD(total).unit("B"),
                       DEX_FIELD(lastCheckUtc).label("Last check").unit("s"),
-                      DEX_FIELD(candidate), DEX_FIELD(slots).label("Slot"));
+                      DEX_FIELD(candidate).label("Server release"), DEX_FIELD(slots).label("Slot"));
 }
 
 constexpr auto dex_describe(const ConfigData *)

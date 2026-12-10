@@ -27,6 +27,7 @@ dex::ProcessResult OtaPeripheral::process(const dex::Request &request, std::uint
     wire.errors = status.lastError == ESP_OK ? dex::Error::None : dex::Error::FirmwareFailed;
     wire.notifications = dex::Notification::None;
     wire.phase = static_cast<dex::Mew::Phase>(status.phase);
+    wire.update = static_cast<dex::Mew::Update>(status.update);
     wire.lastError = status.lastError;
     wire.downloaded = status.downloaded;
     wire.total = status.total;
@@ -60,9 +61,10 @@ dex::ProcessResult OtaPeripheral::process(const dex::Request &request, std::uint
   case dex::CommandId::PeripheralAction:
   {
     dex::Mew::ActionData action;
-    if(dex::decode_data(data, action) != dex::Error::None || action.action != dex::Mew::Action::FirmwareCheck)
+    if(dex::decode_data(data, action) != dex::Error::None ||
+       (action.action != dex::Mew::Action::FirmwareCheck && action.action != dex::Mew::Action::FirmwareRetry))
       return reply(dex::Error::InvalidParameter);
-    if(ota::firmware_check() != ESP_OK)
+    if(ota::firmware_check(action.action == dex::Mew::Action::FirmwareRetry) != ESP_OK)
       return reply(dex::Error::NotReady);
     return reply(dex::Error::None, {&instance_, 1});
   }

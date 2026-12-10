@@ -6,10 +6,14 @@
 run esp32 build   # Build firmware
 run esp32 erase   # Erase all flash (asks for confirmation)
 run esp32 flash   # Flash firmware
+run esp32 release # Build an OTA release: image + manifest.json
 run dex build     # Build the native Linux DEX client
 run dex client    # Build incrementally and query Info, Status and Config
 run hub demo      # Hub web UI + simulated ESP32s on http://localhost:8080
 run hub start     # Hub for real devices (see host/hub/README.md)
+run ota setup     # Create the OTA CA and HTTPS certificate (on the server)
+run ota serve     # Serve OTA releases over HTTPS (on the server)
+run ota publish   # Copy the last release to the OTA server over SSH
 ```
 
 Default port: `/dev/ttyUSB0`. Override it with `ESPPORT=/dev/ttyUSB1 run esp32 flash`.
@@ -31,16 +35,57 @@ Only selected tasks contribute sources and startup calls to the firmware.
 
 Sentinel includes an independent OTA task: HTTPS checks every six hours,
 automatic installation of compatible newer firmware, two OTA slots and boot
-rollback. Mew exposes both slots, versions, running/next-boot flags, progress,
-persistent polling configuration and a manual `FirmwareCheck` action over DEX.
+rollback. New firmware is confirmed only after a local observation window
+(`CONFIG_OTA_BOOT_VALIDATION_SECONDS`) and a successful ICMP ping to
+`CONFIG_OTA_VALIDATION_PING_HOST` (default `8.8.8.8`, empty pings the WiFi gateway)
+within `CONFIG_OTA_NETWORK_VALIDATION_SECONDS`; otherwise the previous firmware is
+restored and the rejected image is not installed again. Mew exposes both slots, versions, running/next-boot flags, progress,
+persistent polling configuration and manual actions over DEX: `FirmwareCheck`
+checks now, `FirmwareRetry` first forgets a rolled-back release so it can be installed
+again. The status field `update` reports `Current`, `Outdated`, `Rejected` or `Unknown`
+against the server's release (`candidate`); the hub colors it.
 
 ```sh
 run esp32 menuconfig                            # Set OTA manifest URL
 run esp32 build -D FIRMWARE_RELEASE=1.0.0 -D OTA_CA_CERT=/path/to/root-ca.crt
+run esp32 release 1.0.1                         # Build + manifest.json in firmware/build/ota
 run dex client mew-status --id 2
 run dex client mew-check --id 2
+run dex client mew-retry --id 2                 # Retry a release that was rolled back
 run dex client mew-config --id 2 --interval 0     # Manual-only checks
 ```
+
+### OTA server and releases
+
+The firmware downloads over HTTPS only, from the directory of
+`CONFIG_OTA_MANIFEST_URL`, and trusts the CA embedded at build time
+(`OTA_CA_CERT`). Releases live in `host/data/ota/www/sentinel/` on the server.
+
+One-time setup on the server (from its clone in `~/workspace/iotpp`):
+
+```sh
+run ota setup 192.168.1.106 my-server           # CA (kept) + server cert, in host/data/ota/tls
+cp tools/ota/iotpp-ota.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now iotpp-ota   # HTTPS on :8450
+```
+
+Then, on the build machine, copy `host/data/ota/tls/ca.crt` from the server and
+flash once over USB with the manifest URL and the CA; later releases go over the air:
+
+```sh
+# CONFIG_OTA_MANIFEST_URL="https://192.168.1.106:8450/sentinel/manifest.json"
+OTA_CA_CERT=/path/to/ca.crt run esp32 release 1.0.0   # The CA is remembered by CMake
+run esp32 flash                                       # USB, only the first time
+run esp32 release 1.0.1                               # Version must increase
+run ota publish user@server                           # Image first, then manifest
+run dex client mew-check --id 2                       # Or wait for the periodic check
+```
+
+`run esp32 release` refuses to build without a manifest URL, because that image
+could never be updated over the air. Keep `host/data/ota/tls/ca.key` safe: it
+reissues the server certificate (for example after an IP change, `run ota setup
+<new-ip>`) without reflashing devices. The WiFi credentials and monitoring host are
+compiled in, so every release must be built with the same local `sdkconfig`.
 
 ## Sentinel DEX listener
 

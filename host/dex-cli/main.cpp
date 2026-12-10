@@ -58,7 +58,7 @@ struct Options
 
 void usage()
 {
-  std::cout << "Usage: dex-client [info|status|config|all|monitor|mew-status|mew-config|mew-check] [host]\n"
+  std::cout << "Usage: dex-client [info|status|config|all|monitor|mew-status|mew-config|mew-check|mew-retry] [host]\n"
                "                  [--port PORT] [--id ID] [--interval SECONDS]\n"
                "Mew: default instance 2; --interval writes mew-config (0 = manual only).\n"
                "Defaults: all, 192.168.41.252:4444; timeout: 5 seconds per query.\n"
@@ -113,7 +113,8 @@ Options parse_options(int argc, char **argv)
   }
 
   if(options.command != "all" && options.command != "info" && options.command != "status" && options.command != "config" &&
-     options.command != "monitor" && options.command != "mew-status" && options.command != "mew-config" && options.command != "mew-check")
+     options.command != "monitor" && options.command != "mew-status" && options.command != "mew-config" && options.command != "mew-check" &&
+     options.command != "mew-retry")
     throw std::runtime_error("Unknown query: " + options.command);
   if(options.command == "monitor" && positional < 2)
     options.host = "0.0.0.0";
@@ -222,6 +223,7 @@ void print_data(const dex::Response &response)
     const auto &status = packet.data;
     std::cout << "Mew instance: " << unsigned(packet.peripheralId) << '\n';
     print_status(status);
+    print_enum("Update", status.update);
     print_enum("OTA phase", status.phase);
     std::cout << "Last ESP-IDF error: " << status.lastError << "\nDownloaded: " << status.downloaded
               << '/' << status.total << "\nLast check UTC: " << status.lastCheckUtc
@@ -447,10 +449,11 @@ int main(int argc, char **argv)
       payload[0] = static_cast<std::uint8_t>(options.peripheralId);
       std::size_t size = 1;
       auto command = dex::CommandId::PeripheralStatus;
-      if(options.command == "mew-check")
+      if(options.command == "mew-check" || options.command == "mew-retry")
       {
         command = dex::CommandId::PeripheralAction;
-        payload[size++] = static_cast<std::uint8_t>(dex::Mew::Action::FirmwareCheck);
+        payload[size++] = static_cast<std::uint8_t>(options.command == "mew-retry"
+            ? dex::Mew::Action::FirmwareRetry : dex::Mew::Action::FirmwareCheck);
       }
       else if(options.command == "mew-config")
       {

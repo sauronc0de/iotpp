@@ -74,6 +74,8 @@ public:
     std::strcpy(mew_.slots[1].label, "ota_1");
     std::strcpy(mew_.slots[1].version, "1.4.1");
     mew_.slots[1].state = dex::Mew::SlotState::Valid;
+    std::strcpy(mew_.candidate, "1.5.0");
+    mew_.update = dex::Mew::Update::Outdated;
     mew_.state = dex::State::Ready;
     pikachuConfig_.monitoring = {1000, 10000, 1};
     snorlaxConfig_.monitoring = {50, 0, 1};
@@ -201,6 +203,7 @@ private:
       mew_.slots[1].state = dex::Mew::SlotState::New;
       mew_.slots[1].nextBoot = 1;
       mew_.slots[0].nextBoot = 0;
+      mew_.update = dex::Mew::Update::Current;
       break;
     default:
       mew_.phase = P::Idle;
@@ -357,7 +360,8 @@ private:
     case CommandId::PeripheralAction:
     {
       dex::Mew::ActionData action{};
-      if(id != MewId || dex::decode_data(body, action) != Error::None || action.action != dex::Mew::Action::FirmwareCheck)
+      if(id != MewId || dex::decode_data(body, action) != Error::None ||
+         (action.action != dex::Mew::Action::FirmwareCheck && action.action != dex::Mew::Action::FirmwareRetry))
         return reply(peer, command, id == MewId ? Error::InvalidParameter : Error::UnsupportedOperation);
       if(mew_.phase != dex::Mew::Phase::Idle)
         return reply(peer, command, Error::NotReady);

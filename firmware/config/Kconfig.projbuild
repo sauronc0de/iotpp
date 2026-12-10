@@ -20,6 +20,23 @@ menu "OTA updates (Mew)"
         range 5 120
         default 30
 
+    config OTA_VALIDATION_PING_HOST
+        string "Network validation ping target (IPv4; empty = WiFi gateway)"
+        default "8.8.8.8"
+        help
+            After the local observation window, new firmware must reach WiFi and
+            receive an ICMP echo reply from this IPv4 address before it is
+            confirmed. Otherwise the previous firmware is restored. An empty value
+            pings the gateway, which tests WiFi without depending on Internet access.
+
+    config OTA_NETWORK_VALIDATION_SECONDS
+        int "Network validation timeout in seconds"
+        range 30 600
+        default 180
+        help
+            Time allowed after the local observation window to connect and get a
+            ping reply. Pings are retried every few seconds within this window.
+
 endmenu
 
 menu "Sentinel WiFi and DEX"

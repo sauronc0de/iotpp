@@ -13,6 +13,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -21,6 +22,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lwip/ip_addr.h"
+#include "ping/ping_sock.h"
 #include "psa/crypto.h"
 #include "nvs.h"
 #include "sdkconfig.h"
@@ -40,7 +43,7 @@ TaskHandle_t task = nullptr;
 Config config{CONFIG_OTA_CHECK_INTERVAL_SECONDS};
 Status current;
 unsigned configRevision = 0;
-bool busy = false, requested = false, pendingBoot = false;
+bool busy = false, requested = false, retryRequested = false, pendingBoot = false;
 bool initialCheckReserved = false;
 char rejectedHash[65]{};
 
@@ -342,6 +345,13 @@ esp_err_t install(const Manifest &manifest)
   return ESP_OK;
 }
 
+void update_state(UpdateState value)
+{
+  portENTER_CRITICAL(&stateMux);
+  current.update = value;
+  portEXIT_CRITICAL(&stateMux);
+}
+
 esp_err_t check()
 {
   portENTER_CRITICAL(&stateMux);
@@ -362,10 +372,36 @@ esp_err_t check()
   current.total = manifest.size;
   portEXIT_CRITICAL(&stateMux);
   if(offered <= running)
+  {
+    update_state(UpdateState::Current);
     return ESP_OK;
+  }
   if(std::strcmp(rejectedHash, manifest.hash) == 0)
+  {
+    update_state(UpdateState::Rejected);
     return ESP_ERR_OTA_ROLLBACK_INVALID_STATE;
+  }
+  update_state(UpdateState::Outdated); // Until the installed image restarts the chip.
   return install(manifest);
+}
+
+// Forget the quarantined release so the next check may install it again.
+esp_err_t forget_rejected()
+{
+  nvs_handle_t handle;
+  auto error = nvs_open("iotpp_ota", NVS_READWRITE, &handle);
+  if(error != ESP_OK)
+    return error;
+  error = nvs_erase_key(handle, "rejected");
+  if(error == ESP_OK || error == ESP_ERR_NVS_NOT_FOUND)
+    error = nvs_commit(handle);
+  nvs_close(handle);
+  if(error == ESP_OK)
+  {
+    rejectedHash[0] = '\0';
+    ESP_LOGI(Tag, "Rejected release forgotten on request");
+  }
+  return error;
 }
 
 std::int64_t next_period(std::uint32_t seconds)
@@ -374,9 +410,92 @@ std::int64_t next_period(std::uint32_t seconds)
       (seconds ? esp_random() % (std::max<std::uint32_t>(1, seconds / 10)) : 0) * Second;
 }
 
+// One ICMP echo session at a time, only from the OTA task. The ping task may call
+// back after a stop, so the shared state is static rather than on the stack.
+struct PingState
+{
+  SemaphoreHandle_t done = nullptr;
+  volatile bool replied = false;
+} pingState;
+
+bool ping_target(ip_addr_t &target)
+{
+  if(CONFIG_OTA_VALIDATION_PING_HOST[0])
+    return ipaddr_aton(CONFIG_OTA_VALIDATION_PING_HOST, &target) && IP_IS_V4_VAL(target);
+  esp_netif_ip_info_t info{};
+  auto *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if(!netif || esp_netif_get_ip_info(netif, &info) != ESP_OK || info.gw.addr == 0)
+    return false;
+  ip4_addr_set_u32(ip_2_ip4(&target), info.gw.addr);
+  IP_SET_TYPE_VAL(target, IPADDR_TYPE_V4);
+  return true;
+}
+
+// Sends one echo request and feeds the task watchdog while it is outstanding.
+bool ping_once(const ip_addr_t &target)
+{
+  if(!pingState.done && !(pingState.done = xSemaphoreCreateBinary()))
+    return false;
+  xSemaphoreTake(pingState.done, 0);
+  pingState.replied = false;
+  esp_ping_config_t options = ESP_PING_DEFAULT_CONFIG();
+  options.target_addr = target;
+  options.count = 1;
+  options.timeout_ms = 2000;
+  esp_ping_callbacks_t callbacks{};
+  callbacks.cb_args = &pingState;
+  callbacks.on_ping_success = [](esp_ping_handle_t, void *args) { static_cast<PingState *>(args)->replied = true; };
+  callbacks.on_ping_end = [](esp_ping_handle_t, void *args) { xSemaphoreGive(static_cast<PingState *>(args)->done); };
+  esp_ping_handle_t session = nullptr;
+  if(esp_ping_new_session(&options, &callbacks, &session) != ESP_OK)
+    return false;
+  bool ended = false;
+  if(esp_ping_start(session) == ESP_OK)
+  {
+    for(unsigned i = 0; i != 40 && !ended; ++i)
+    {
+      ESP_ERROR_CHECK(esp_task_wdt_reset());
+      ended = xSemaphoreTake(pingState.done, pdMS_TO_TICKS(250)) == pdTRUE;
+    }
+    esp_ping_stop(session);
+  }
+  esp_ping_delete_session(session);
+  return ended && pingState.replied;
+}
+
+// New firmware must prove it can still use the network, or it is rolled back.
+bool network_validated()
+{
+  const auto deadline = esp_timer_get_time() + CONFIG_OTA_NETWORK_VALIDATION_SECONDS * Second;
+  unsigned attempts = 0;
+  while(esp_timer_get_time() < deadline)
+  {
+    ip_addr_t target{};
+    if(wifi::is_connected() && ping_target(target))
+    {
+      ++attempts;
+      if(ping_once(target))
+      {
+        ESP_LOGI(Tag, "Network validation: reply from %s after %u attempt(s)", ipaddr_ntoa(&target), attempts);
+        return true;
+      }
+    }
+    for(unsigned i = 0; i != 20 && esp_timer_get_time() < deadline; ++i) // Retry every 5 s.
+    {
+      ESP_ERROR_CHECK(esp_task_wdt_reset());
+      vTaskDelay(pdMS_TO_TICKS(250));
+    }
+  }
+  ESP_LOGE(Tag, "Network validation failed: WiFi %s, %u ping attempt(s) to %s without reply",
+      wifi::is_connected() ? "connected" : "disconnected", attempts,
+      CONFIG_OTA_VALIDATION_PING_HOST[0] ? CONFIG_OTA_VALIDATION_PING_HOST : "gateway");
+  return false;
+}
+
 void OtaTask(void *)
 {
-  // Confirmation is entirely local, before any dependency on time/server/network.
+  // Confirmation needs a stable local window and then a network round trip, but
+  // never the OTA server or UTC time: those must not be able to block a rollback.
   if(pendingBoot)
   {
     phase(Phase::PendingValidation);
@@ -387,7 +506,8 @@ void OtaTask(void *)
       ESP_ERROR_CHECK(esp_task_wdt_reset());
       vTaskDelay(pdMS_TO_TICKS(250));
     }
-    if(esp_get_free_heap_size() < 16384 || esp_ota_mark_app_valid_cancel_rollback() != ESP_OK)
+    if(esp_get_free_heap_size() < 16384 || !network_validated() ||
+       esp_ota_mark_app_valid_cancel_rollback() != ESP_OK)
     {
       esp_ota_mark_app_invalid_rollback_and_reboot();
       esp_restart();
@@ -409,6 +529,8 @@ void OtaTask(void *)
   {
     portENTER_CRITICAL(&stateMux);
     const bool manual = requested;
+    const bool retry = retryRequested;
+    retryRequested = false;
     const auto latestRevision = configRevision;
     interval = config.intervalSeconds;
     portEXIT_CRITICAL(&stateMux);
@@ -443,7 +565,11 @@ void OtaTask(void *)
       const auto deadline = esp_timer_get_time() + 60 * Second;
       while((!wifi::is_connected() || std::time(nullptr) < 1700000000) && esp_timer_get_time() < deadline)
         vTaskDelay(pdMS_TO_TICKS(250));
-      const auto error = !wifi::is_connected() || std::time(nullptr) < 1700000000 ? ESP_ERR_TIMEOUT : check();
+      auto error = !wifi::is_connected() || std::time(nullptr) < 1700000000 ? ESP_ERR_TIMEOUT : ESP_OK;
+      if(error == ESP_OK && retry)
+        error = forget_rejected();
+      if(error == ESP_OK)
+        error = check();
       refresh_slots();
       phase(error == ESP_OK ? Phase::Idle : Phase::Error, error);
       if(error != ESP_OK)
@@ -519,7 +645,7 @@ esp_err_t start()
   return xTaskCreate(OtaTask, "ota", 12288, nullptr, 3, &task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-esp_err_t firmware_check()
+esp_err_t firmware_check(bool retryRejected)
 {
   if(!task || !CONFIG_OTA_MANIFEST_URL[0])
     return ESP_ERR_INVALID_STATE;
@@ -528,7 +654,10 @@ esp_err_t firmware_check()
   portENTER_CRITICAL(&stateMux);
   const bool accepted = !busy && !pendingBoot;
   if(accepted)
+  {
     busy = requested = true;
+    retryRequested = retryRejected;
+  }
   portEXIT_CRITICAL(&stateMux);
   if(!accepted)
   {

@@ -1,0 +1,17 @@
+# systemd user unit for the OTA HTTPS server, from a clone in ~/workspace/iotpp.
+# Install (no root; keep it running after logout with `loginctl enable-linger`):
+#   mkdir -p ~/.config/systemd/user
+#   cp tools/ota/iotpp-ota.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now iotpp-ota
+# Devices reach it over the LAN: open the port in the firewall, e.g.
+#   sudo ufw allow 8450/tcp
+[Unit]
+Description=iotpp OTA HTTPS server
+
+[Service]
+ExecStart=/usr/bin/env bash %h/workspace/iotpp/tools/ota/serve.sh --port 8450
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

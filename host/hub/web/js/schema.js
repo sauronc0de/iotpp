@@ -84,9 +84,9 @@ export function toneOf(enumName, value) {
   if (enumName === 'Error') return 'err';
   if (enumName === 'Notification') return 'notif';
   if (enumName === 'State') return STATE_TONES[name] || 'neutral';
-  if (/error|fail|invalid|abort|fault/i.test(name)) return 'err';
-  if (/warn|pending|unknown|open/i.test(name)) return 'warn';
-  if (/^(valid|ready|running|closed|idle|ok|on|new)$/i.test(name)) return 'ok';
+  if (/error|fail|invalid|abort|fault|reject/i.test(name)) return 'err';
+  if (/warn|pending|unknown|open|outdated/i.test(name)) return 'warn';
+  if (/^(valid|ready|running|closed|idle|ok|on|new|current)$/i.test(name)) return 'ok';
   return 'accent';
 }
 
