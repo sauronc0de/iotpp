@@ -19,7 +19,7 @@ export function DeviceAvatar({ device, size = 36 }) {
   const [missing, setMissing] = useState(null);
   if (!name || missing === name) return null;
   return html`<img class="device-avatar" src=${`/img/devices/${encodeURIComponent(name)}.png`}
-    width=${size} height=${size} alt="" loading="lazy" onError=${() => setMissing(name)} />`;
+    width=${size} height=${size} alt="" onError=${() => setMissing(name)} />`;
 }
 
 // Picture of a peripheral type: web/img/features/<type name, lowercase>.png
@@ -30,7 +30,7 @@ export function PeripheralIcon({ p, size = 18 }) {
   if (!name || missing === name)
     return html`<${Icon} name="layers" size=${Math.round(size * 0.8)} />`;
   return html`<img class="peripheral-icon" src=${`/img/features/${encodeURIComponent(name)}.png`}
-    width=${size} height=${size} alt="" loading="lazy" onError=${() => setMissing(name)} />`;
+    width=${size} height=${size} alt="" onError=${() => setMissing(name)} />`;
 }
 
 export const StatusBadges = ({ status }) => status ? html`<span class="chips">
