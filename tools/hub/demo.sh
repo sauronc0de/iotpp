@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hub + simulated devices in one command, with a separate demo database.
-#   run hub demo               -> http://localhost:8080
+#   run hub demo               -> http://localhost:8090
 #   run hub demo --devices 5   (arguments go to the simulator)
 set -euo pipefail
 

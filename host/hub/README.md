@@ -7,14 +7,14 @@ charts and notifications. Single self-contained binary: the web UI and its
 libraries are compiled in.
 
 ```sh
-run hub demo                 # Hub + 3 simulated ESP32s → http://localhost:8080
+run hub demo                 # Hub + 3 simulated ESP32s → http://localhost:8090
 run hub start                # Hub only (database in host/data/)
 run hub dev                  # Serve host/hub/web from disk: edit + reload, no rebuild
 run hub sim --devices 5      # Simulator only (127.0.0.10..14 → hub on 127.0.0.1:4444)
 iotpp-hub --help             # All options (ports, DB, polling, retention, --device ...)
 ```
 
-In the devcontainer, ports `8080/tcp` (web) and `4444/udp` (DEX) are published;
+In the devcontainer, ports `8090/tcp` (web) and `4444/udp` (DEX) are published;
 rebuild the container after pulling this change. Configure the ESP32s'
 `CONFIG_MONITOR_HOST` with the hub machine's LAN IP. On a server, install the
 binary and [deploy/iotpp-hub.service](deploy/iotpp-hub.service), or run it from a

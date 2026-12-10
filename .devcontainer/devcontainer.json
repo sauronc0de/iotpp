@@ -23,7 +23,7 @@
   "runArgs": [
     "--privileged",
     "--publish=4444:4444/udp",
-    "--publish=8080:8080"
+    "--publish=8090:8090"
   ],
   "mounts": [
     "source=/dev,target=/dev,type=bind",

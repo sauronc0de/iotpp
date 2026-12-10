@@ -21,7 +21,7 @@ namespace
 struct Options
 {
   std::string httpHost = "0.0.0.0";
-  int httpPort = 8080;
+  int httpPort = 8090;
   std::uint16_t udpPort = 4444;
   std::uint16_t devicePort = 4444;
   std::string database = "iotpp-hub.db";
@@ -37,7 +37,7 @@ struct Options
 void usage()
 {
   std::cout << "Usage: iotpp-hub [options]\n"
-               "  --http HOST:PORT      Web UI / API address (default 0.0.0.0:8080)\n"
+               "  --http HOST:PORT      Web UI / API address (default 0.0.0.0:8090)\n"
                "  --udp-port PORT       Local DEX port: requests + monitoring reception (default 4444)\n"
                "  --device-port PORT    DEX server port on devices (default 4444)\n"
                "  --db FILE             SQLite database (default iotpp-hub.db)\n"

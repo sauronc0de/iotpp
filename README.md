@@ -9,7 +9,7 @@ run esp32 flash   # Flash firmware
 run esp32 release # Build an OTA release: image + manifest.json
 run dex build     # Build the native Linux DEX client
 run dex client    # Build incrementally and query Info, Status and Config
-run hub demo      # Hub web UI + simulated ESP32s on http://localhost:8080
+run hub demo      # Hub web UI + simulated ESP32s on http://localhost:8090
 run hub start     # Hub for real devices (see host/hub/README.md)
 run ota setup     # Create the OTA CA and HTTPS certificate (on the server)
 run ota serve     # Serve OTA releases over HTTPS (on the server)
