@@ -42,6 +42,7 @@ struct PeripheralType
 struct DeviceInfo
 {
   dex::Version firmware{};
+  std::optional<dex::device::Mac> mac; // Absent in firmware before device identity.
   struct Entry
   {
     std::uint8_t id = 0;
@@ -56,6 +57,10 @@ const std::vector<PeripheralType> &peripheral_types();
 const PeripheralType *find_type(std::uint8_t type);
 
 DeviceInfo decode_device_info(dex::Bytes data);
+// "a0dd6c791b00": the device key. "a0:dd:6c:79:1b:00": how people read it.
+std::string mac_key(const dex::device::Mac &mac);
+std::string mac_text(const dex::device::Mac &mac);
+bool is_mac_key(const std::string &key);
 json device_info_json(const DeviceInfo &info);
 
 // Device Status: StatusData followed by zero or more peripheral::StatusData.

@@ -23,14 +23,14 @@ class Server
 {
 public:
   explicit Server(Version firmwareVersion, PeripheralHandler peripheralHandler = nullptr,
-                  PeripheralHandler infoHandler = nullptr);
+                  PeripheralHandler infoHandler = nullptr, device::Mac mac = {});
 
   // Write a reply into the caller's buffer. Empty datagrams produce no reply.
   // Execute the returned action only after successfully sending the reply.
   ProcessResult process(Bytes request, std::uint8_t *response, std::size_t capacity) const;
 
 private:
-  device::InfoData<0> info_{};
+  device::InfoHeader info_{};
   PeripheralHandler peripheralHandler_ = nullptr;
   PeripheralHandler infoHandler_ = nullptr;
 };

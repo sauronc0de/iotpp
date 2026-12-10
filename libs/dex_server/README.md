@@ -20,10 +20,10 @@ and restart handling live in `firmware/tasks/server_dex` at the repository root.
 
 Supported commands:
 
-- `Info`: firmware version, no peripherals (`device::InfoData<0>`).
+- `Info`: firmware version, device MAC and no peripherals (`device::InfoHeader`).
 - `Status`: ready, no errors or notifications.
 - `Reset`: acknowledge before restarting the device.
 
 Unexpected payloads, unsupported commands and oversized datagrams return DEX
 errors. Empty datagrams are ignored. Replies use the existing packed DEX
-structures, including the storage byte of the empty peripheral array.
+structures.

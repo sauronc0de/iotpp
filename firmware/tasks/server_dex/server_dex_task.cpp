@@ -3,6 +3,7 @@
 #include "dex_server.hpp"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -38,14 +39,25 @@ namespace
 const OtaPeripheral mew(CONFIG_OTA_PERIPHERAL_ID);
 #endif
 
+// The factory station MAC identifies the device whatever its IP; read once.
+dex::device::Mac device_mac()
+{
+  static const dex::device::Mac mac = [] {
+    dex::device::Mac value{};
+    ESP_ERROR_CHECK(esp_read_mac(value.data(), ESP_MAC_WIFI_STA));
+    return value;
+  }();
+  return mac;
+}
+
 // Info lists every enabled peripheral with its type, whatever the task selection.
 dex::ProcessResult device_info(const dex::Request &request, std::uint8_t *response, std::size_t capacity)
 {
   // All typed peripheral InfoData layouts share the same six-byte representation.
-  std::uint8_t payload[sizeof(dex::Version) + 3 * sizeof(dex::Mew::InfoData)]{};
-  const dex::Version version{FIRMWARE_VERSION};
-  std::memcpy(payload, &version, sizeof(version));
-  std::size_t size = sizeof(version);
+  static_assert(sizeof(dex::Mew::InfoData) == dex::device::TypedInfoEntrySize);
+  std::uint8_t payload[sizeof(dex::device::InfoHeader) + 3 * sizeof(dex::Mew::InfoData)]{};
+  std::size_t size = sizeof(dex::device::InfoHeader);
+  std::uint8_t count = 0;
   [[maybe_unused]] const auto append = [&](std::uint8_t id, std::uint8_t type, dex::peripheral::PeripheralCapability capabilities) {
     dex::Mew::InfoData info{};
     info.id = id;
@@ -54,6 +66,7 @@ dex::ProcessResult device_info(const dex::Request &request, std::uint8_t *respon
     info.type = type;
     std::memcpy(payload + size, &info, sizeof(info));
     size += sizeof(info);
+    ++count;
   };
   using Capability [[maybe_unused]] = dex::peripheral::PeripheralCapability;
 #ifdef IOTPP_MONITOR_DOOR
@@ -65,6 +78,8 @@ dex::ProcessResult device_info(const dex::Request &request, std::uint8_t *respon
 #ifdef IOTPP_OTA
   append(CONFIG_OTA_PERIPHERAL_ID, dex::Mew::Type, static_cast<Capability>(unsigned(Capability::Actions) | unsigned(Capability::Config)));
 #endif
+  const dex::device::InfoHeader header{dex::Version{FIRMWARE_VERSION}, device_mac(), count};
+  std::memcpy(payload, &header, sizeof(header));
   const auto encoded = dex::encode_response({request.command, dex::Error::None, {payload, size}}, response, capacity);
   return {encoded.error, encoded.size, dex::Action::None};
 }
@@ -97,7 +112,7 @@ dex::ProcessResult peripheral_request(const dex::Request &request, std::uint8_t 
 
 void server_dex_task(void *)
 {
-  const dex::Server server(dex::Version{FIRMWARE_VERSION}, peripheral_request, device_info);
+  const dex::Server server(dex::Version{FIRMWARE_VERSION}, peripheral_request, device_info, device_mac());
   udp::Server transport;
   // Keep one extra byte so truncated oversized datagrams are still rejected.
   // Only this task uses the buffers; static storage keeps them off the task stack.

@@ -54,11 +54,12 @@ export function Devices() {
       or start the simulator: <code>run hub sim</code><//><//>`
     : view === 'cards' ? html`<div class="grid cards">${devices.map((d) => html`<${DeviceCard} key=${d.key} device=${d} />`)}</div>`
     : html`<div class="card flush"><table>
-        <thead><tr><th></th><th>Name</th><th>Address</th><th>Firmware</th><th>State</th><th>Peripherals</th><th>Last seen</th><th>Samples</th></tr></thead>
+        <thead><tr><th></th><th>Name</th><th>MAC</th><th>Address</th><th>Firmware</th><th>State</th><th>Peripherals</th><th>Last seen</th><th>Samples</th></tr></thead>
         <tbody>${devices.map((d) => html`<tr class="clickable" onClick=${() => navigate(`/device/${d.key}`)}>
           <td><span class=${`dot ${d.online ? 'on' : 'off'}`}></span></td>
-          <td><strong>${d.name || d.key}</strong></td>
-          <td class="mono">${d.host}:${d.port}</td>
+          <td><strong>${d.name || d.mac || d.key}</strong></td>
+          <td class="mono">${d.mac || html`<span class="faint">not reported</span>`}</td>
+          <td class="mono">${d.addressLost ? html`<span class="faint">lost (was ${d.host})</span>` : `${d.host}:${d.port}`}</td>
           <td>${d.firmware || '—'}</td>
           <td><${StatusBadges} status=${d.status} /></td>
           <td><span class="chips">${d.peripherals.map((p) => html`<span class="peripheral-chip">${p.typeName || '?'} #${p.id}</span>`)}</span></td>

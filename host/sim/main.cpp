@@ -283,16 +283,16 @@ private:
     {
     case CommandId::Info:
     {
-      std::vector<std::uint8_t> payload;
-      const dex::Version firmware{1, 4, 2};
-      payload.insert(payload.end(), reinterpret_cast<const std::uint8_t *>(&firmware),
-                     reinterpret_cast<const std::uint8_t *>(&firmware) + sizeof(firmware));
+      // Locally administered MAC, unique per simulated device, stable across runs.
+      dex::device::InfoHeader header{{1, 4, 2}, {0x02, 0x00, 0x5e, 0x10, 0x00, static_cast<std::uint8_t>(index_)}, 0};
+      std::vector<std::uint8_t> payload(sizeof(header));
       const auto add = [&](auto info, std::uint8_t id, dex::peripheral::PeripheralCapability caps) {
         info.id = id;
         info.version = {1, 0, 0};
         info.capabilities = caps;
         const auto *p = reinterpret_cast<const std::uint8_t *>(&info);
         payload.insert(payload.end(), p, p + sizeof(info));
+        ++header.peripheralCount;
       };
       using Cap = dex::peripheral::PeripheralCapability;
       if(hasPikachu_)
@@ -301,6 +301,7 @@ private:
         add(dex::Mew::InfoData{}, MewId, operator_or(Cap::Actions, Cap::Config));
       if(hasSnorlax_)
         add(dex::Snorlax::InfoData{}, SnorlaxId, operator_or(operator_or(Cap::Monitoring, Cap::Events), Cap::Config));
+      std::memcpy(payload.data(), &header, sizeof(header));
       return reply(peer, command, Error::None, {payload.data(), payload.size()});
     }
     case CommandId::Status:

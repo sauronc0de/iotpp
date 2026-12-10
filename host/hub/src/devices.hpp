@@ -86,6 +86,8 @@ private:
     std::vector<Peripheral> peripherals;
     std::map<std::string, double> lastEnum; // "<pid>:<signal>" -> value
     std::uint64_t samples = 0, publications = 0;
+    std::optional<dex::device::Mac> reportedMac; // From the last Info, until identify() runs.
+    bool addressLost = false; // Its address now answers as another board.
   };
 
   json execute_payload(const std::string &key, dex::CommandId command, const Buffer &payload, bool retry);
@@ -96,6 +98,8 @@ private:
   void diff_status(Device &device, int pid, const std::optional<dex::StatusData> &before, const dex::StatusData &now);
   void emit(Device &device, int pid, const std::string &severity, const std::string &title, const std::string &detail);
   Device &ensure(const Endpoint &endpoint, std::uint16_t port);
+  Device *by_address(const std::string &address);
+  Device &identify(Device &device);
   Peripheral *peripheral(Device &device, std::uint8_t id);
   const PeripheralType *type_of(const Peripheral &p) const;
   std::string label(const Device &device, int pid) const;

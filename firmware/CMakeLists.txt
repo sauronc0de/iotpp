@@ -26,6 +26,8 @@ foreach(library dex dex_server rbamp_reading monitoring)
     add_subdirectory("../libs/${library}" "${CMAKE_CURRENT_BINARY_DIR}/libs/${library}" EXCLUDE_FROM_ALL)
 endforeach()
 
-string(REPLACE "." "," firmware_version "${PROJECT_VERSION}")
+# ESP-IDF's project() leaves PROJECT_VERSION empty here: use the release directly,
+# so DEX Info reports the same version as the OTA app descriptor.
+string(REPLACE "." "," firmware_version "${FIRMWARE_RELEASE}")
 idf_component_get_property(app_component ${APP_NAME} COMPONENT_LIB)
 target_compile_definitions(${app_component} PRIVATE "FIRMWARE_VERSION=${firmware_version}")

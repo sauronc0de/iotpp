@@ -98,8 +98,19 @@ void DeviceManager::stop()
 }
 
 // ---- Inventory -------------------------------------------------------------------
+DeviceManager::Device *DeviceManager::by_address(const std::string &address)
+{
+  for(auto &[key, device] : devices_)
+    if(!device.addressLost && device.endpoint.address() == address)
+      return &device;
+  return nullptr;
+}
+
+// A board is known by its address until Info reports its MAC (see identify()).
 DeviceManager::Device &DeviceManager::ensure(const Endpoint &endpoint, std::uint16_t port)
 {
+  if(auto *known = by_address(endpoint.address()))
+    return *known;
   const auto key = endpoint.address();
   auto [it, created] = devices_.try_emplace(key);
   auto &device = it->second;
@@ -112,6 +123,73 @@ DeviceManager::Device &DeviceManager::ensure(const Endpoint &endpoint, std::uint
     wake_.notify_all();
   }
   return device;
+}
+
+// Keys the device by the MAC its last Info reported. A device known only by its
+// address merges into the board (stored history included); a board seen at a
+// new address keeps its identity; a board whose address now answers as another
+// board loses that address. Returns the device that now owns the endpoint.
+DeviceManager::Device &DeviceManager::identify(Device &device)
+{
+  if(!device.reportedMac)
+    return device;
+  const auto mac = *device.reportedMac;
+  device.reportedMac.reset();
+  const auto key = mac_key(mac);
+  if(device.key == key)
+    return device;
+  const auto address = device.endpoint.address();
+  const bool provisional = !is_mac_key(device.key);
+
+  auto found = devices_.find(key);
+  const bool known = found != devices_.end();
+  auto &board = known ? found->second : devices_[key];
+  if(!known)
+  {
+    board.key = key;
+    board.name = provisional ? device.name : "";
+  }
+  else if(board.addressLost || board.endpoint.address() != address)
+    emit(board, -1, "info", "Address changed",
+         (board.addressLost ? std::string("unknown") : board.endpoint.address()) + " → " + address);
+  board.endpoint = device.endpoint;
+  board.addressLost = false;
+  // The Info reply describes this board: carry the fresh runtime view over.
+  board.firmware = device.firmware;
+  board.infoAt = device.infoAt;
+  board.peripherals = device.peripherals;
+  board.status = device.status;
+  board.summary = device.summary;
+  board.nextPoll = 0;
+  seen(board);
+  for(auto &[otherKey, other] : devices_)
+    if(&other != &board && &other != &device && !other.addressLost && other.endpoint.address() == address)
+      other.addressLost = true, other.online = false, publish_device(other);
+
+  if(provisional)
+  {
+    board.samples += device.samples;
+    board.publications += device.publications;
+    const auto old = device.key;
+    storage_.merge_device(old, key);
+    devices_.erase(old); // `device` is gone from here on.
+    bus_.publish("removed", {{"key", old}, {"replacedBy", key}});
+    if(!known)
+      emit(board, -1, "info", "Identified", address + " is " + mac_text(mac));
+  }
+  else
+  {
+    device.addressLost = true;
+    device.online = false;
+    device.firmware.reset();
+    device.peripherals.clear();
+    device.status = nullptr;
+    device.summary.reset();
+    emit(device, -1, "warning", "Address lost", address + " now answers as " + mac_text(mac));
+    publish_device(device);
+  }
+  storage_.save_device({key, address, board.endpoint.port, board.name});
+  return board;
 }
 
 DeviceManager::Peripheral *DeviceManager::peripheral(Device &device, std::uint8_t id)
@@ -168,7 +246,7 @@ json DeviceManager::add(const std::string &host, std::uint16_t port, const std::
   if(!name.empty())
     device.name = name;
   device.nextPoll = 0;
-  storage_.save_device({device.key, device.key, endpoint->port, device.name});
+  storage_.save_device({device.key, device.endpoint.address(), endpoint->port, device.name});
   wake_.notify_all();
   publish_device(device);
   return device_json(device);
@@ -181,7 +259,7 @@ bool DeviceManager::rename(const std::string &key, const std::string &name)
   if(it == devices_.end())
     return false;
   it->second.name = name;
-  storage_.save_device({key, key, it->second.endpoint.port, name});
+  storage_.save_device({key, it->second.endpoint.address(), it->second.endpoint.port, name});
   publish_device(it->second);
   return true;
 }
@@ -334,15 +412,19 @@ json DeviceManager::execute_payload(const std::string &key, dex::CommandId comma
       if(unsupported && command == dex::CommandId::PeripheralConfig)
         p->configUnsupported = true;
     }
+  Device *current = &device;
   try
   {
     out["data"] = apply(device, command, *reply);
+    if(command == dex::CommandId::Info)
+      current = &identify(device);
   }
   catch(const std::exception &error)
   {
     out["decodeError"] = error.what();
   }
-  publish_device(device);
+  out["device"] = current->key; // Differs from `key` once Info identified the board.
+  publish_device(*current);
   return out;
 }
 
@@ -350,8 +432,7 @@ json DeviceManager::execute_payload(const std::string &key, dex::CommandId comma
 void DeviceManager::on_datagram(const Endpoint &from, dex::CommandId command, const Reply &reply)
 {
   std::lock_guard lock(mutex_);
-  auto it = devices_.find(from.address());
-  Device *device = it == devices_.end() ? nullptr : &it->second;
+  Device *device = by_address(from.address());
   if(!device)
   {
     using C = dex::CommandId;
@@ -363,6 +444,8 @@ void DeviceManager::on_datagram(const Endpoint &from, dex::CommandId command, co
   try
   {
     apply(*device, command, reply);
+    if(command == dex::CommandId::Info)
+      device = &identify(*device);
   }
   catch(const std::exception &error)
   {
@@ -385,6 +468,7 @@ json DeviceManager::apply(Device &device, dex::CommandId command, const Reply &r
   {
     const auto info = decode_device_info(bytes);
     device.firmware = info.firmware;
+    device.reportedMac = info.mac; // Resolved by identify() once apply() returns.
     device.infoAt = now_ms();
     std::vector<Peripheral> peripherals;
     for(const auto &entry : info.peripherals)
@@ -527,6 +611,10 @@ void DeviceManager::seen(Device &device)
   if(!device.online)
   {
     device.online = true;
+    // After an absence its address may belong to another board: check identity now.
+    device.infoAt = 0;
+    device.nextPoll = 0;
+    wake_.notify_all();
     emit(device, -1, "success", "Online", label(device, -1));
   }
 }
@@ -592,7 +680,13 @@ json DeviceManager::device_json(const Device &device) const
     entry["typeName"] = type ? json(type->name) : json();
     peripherals.push_back(std::move(entry));
   }
+  std::string mac;
+  if(is_mac_key(device.key))
+    for(std::size_t i = 0; i < device.key.size(); i += 2)
+      mac += (i ? ":" : "") + device.key.substr(i, 2);
   json out = {{"key", device.key},
+              {"mac", mac.empty() ? json() : json(mac)},
+              {"addressLost", device.addressLost},
               {"name", device.name},
               {"host", device.endpoint.address()},
               {"port", device.endpoint.port},
@@ -635,7 +729,7 @@ void DeviceManager::poll_loop()
     {
       std::lock_guard lock(mutex_);
       for(auto &[key, device] : devices_)
-        if(device.nextPoll <= now)
+        if(!device.addressLost && device.nextPoll <= now)
         {
           due.push_back(key);
           const auto interval = std::chrono::duration_cast<std::chrono::milliseconds>(options_.pollInterval).count();
@@ -666,8 +760,9 @@ void DeviceManager::poll_loop()
   }
 }
 
-void DeviceManager::poll(const std::string &key)
+void DeviceManager::poll(const std::string &polled)
 {
+  std::string key = polled;
   bool needInfo = false;
   {
     std::lock_guard lock(mutex_);
@@ -677,7 +772,7 @@ void DeviceManager::poll(const std::string &key)
     needInfo = !it->second.firmware || now_ms() - it->second.infoAt > options_.infoInterval.count() * 1000;
   }
   if(needInfo)
-    execute(key, dex::CommandId::Info, std::nullopt);
+    key = execute(key, dex::CommandId::Info, std::nullopt).value("device", key); // Info may rekey it.
   const auto statusReply = execute(key, dex::CommandId::Status, std::nullopt);
   if(!statusReply.value("ok", false))
     return;

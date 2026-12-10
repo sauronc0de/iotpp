@@ -2,8 +2,9 @@
 
 namespace dex
 {
-Server::Server(Version firmwareVersion, PeripheralHandler peripheralHandler, PeripheralHandler infoHandler)
-    : info_{firmwareVersion, {}}, peripheralHandler_(peripheralHandler), infoHandler_(infoHandler)
+Server::Server(Version firmwareVersion, PeripheralHandler peripheralHandler, PeripheralHandler infoHandler,
+               device::Mac mac)
+    : info_{firmwareVersion, mac, 0}, peripheralHandler_(peripheralHandler), infoHandler_(infoHandler)
 {
 }
 

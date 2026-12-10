@@ -28,7 +28,7 @@ function Header({ device }) {
         <span class=${`dot ${device.online ? 'on' : 'off'}`}></span>
         ${editing ? html`<input value=${name} onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && save()} autofocus />
           <${Button} icon="check" onClick=${save} />`
-        : html`<h1>${device.name || device.key}</h1>
+        : html`<h1>${device.name || device.mac || device.key}</h1>
           <button class="btn ghost icon" title="Rename" onClick=${() => { setName(device.name); setEditing(true); }}><${Icon} name="edit" size=${15} /></button>`}
         <${StatusBadges} status=${device.status} />
       </div>
@@ -36,7 +36,7 @@ function Header({ device }) {
         <${Button} icon="refresh" onClick=${() => api(`/devices/${encodeURIComponent(device.key)}/refresh`, { method: 'POST' })}>Refresh all<//>
         <${Button} icon="info" onClick=${() => run(device.key, 'Info', null, undefined, 'Info updated')}>Info<//>
         <${Button} icon="activity" onClick=${() => run(device.key, 'Status', null, undefined, 'Status updated')}>Status<//>
-        <${Button} icon="power" kind="danger" onClick=${() => confirm('Reset device?', `${device.name || device.key} will restart now.`,
+        <${Button} icon="power" kind="danger" onClick=${() => confirm('Reset device?', `${device.name || device.mac || device.key} will restart now.`,
           () => run(device.key, 'Reset', null, undefined, 'Reset sent'), 'Reset')}>Reset<//>
         <${Button} icon="trash" kind="ghost" title="Forget device" onClick=${() => confirm('Forget device?',
           'It is removed from the hub (stored samples are kept). It reappears if it publishes again.',
@@ -44,7 +44,8 @@ function Header({ device }) {
       </div>
     </div>
     <div class="row small muted" style="margin-top:10px;gap:22px">
-      <span class="mono">${device.host}:${device.port}</span>
+      <span class="mono" title="Device identity (factory MAC)">${device.mac ? `MAC ${device.mac}` : 'MAC not reported'}</span>
+      <span class="mono">${device.addressLost ? `Address lost (was ${device.host})` : `${device.host}:${device.port}`}</span>
       <span>Firmware <strong>${device.firmware || '—'}</strong></span>
       <span>Seen ${ago(device.lastSeen)}</span>
       <span>${device.publications.toLocaleString()} publications · ${device.samples.toLocaleString()} samples</span>

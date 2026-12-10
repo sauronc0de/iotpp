@@ -172,29 +172,26 @@ void print_data(const dex::Response &response)
   switch(response.command)
   {
   case dex::CommandId::Info: {
-    // std::array<T, 0> still occupies one byte in device::InfoData<0>.
-    if(data.size == sizeof(dex::device::InfoData<0>))
+    dex::device::InfoLayout layout;
+    if(!dex::device::info_layout(data.data, data.size, layout))
+      throw std::runtime_error("Invalid Info payload size");
+    print_version("Firmware version", layout.firmware);
+    if(layout.hasMac)
     {
-      print_version("Firmware version", decode<dex::device::InfoData<0>>(data).firmwareVersion);
-      std::cout << "Peripherals: 0\n";
-      break;
+      char mac[18];
+      std::snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x", layout.mac[0], layout.mac[1], layout.mac[2],
+                    layout.mac[3], layout.mac[4], layout.mac[5]);
+      std::cout << "MAC: " << mac << '\n';
     }
-    if(data.size < sizeof(dex::Version))
-      throw std::runtime_error("Invalid Info payload size");
-    const auto bytes = data.size - sizeof(dex::Version);
-    const bool typed = bytes % sizeof(dex::Mew::InfoData) == 0;
-    const auto stride = typed ? sizeof(dex::Mew::InfoData) : sizeof(dex::peripheral::InfoData);
-    if(bytes % stride != 0)
-      throw std::runtime_error("Invalid Info payload size");
-    print_version("Firmware version", decode<dex::Version>({data.data, sizeof(dex::Version)}));
-    const auto count = bytes / stride;
-    std::cout << "Peripherals: " << count << '\n';
-    for(std::size_t i = 0; i < count; ++i)
+    else
+      std::cout << "MAC: not reported (firmware without device identity)\n";
+    std::cout << "Peripherals: " << layout.count << '\n';
+    for(std::size_t i = 0; i < layout.count; ++i)
     {
-      const auto *entry = data.data + sizeof(dex::Version) + i * stride;
+      const auto *entry = data.data + layout.offset + i * layout.stride;
       const auto peripheral = decode<dex::peripheral::InfoData>({entry, sizeof(dex::peripheral::InfoData)});
       std::cout << "Peripheral: " << unsigned(peripheral.id) << '\n';
-      if(typed)
+      if(layout.typed())
         std::cout << "Type: " << unsigned(entry[sizeof(dex::peripheral::InfoData)]) << '\n';
       print_version("Version", peripheral.version);
       print_flags("Capabilities", peripheral.capabilities);

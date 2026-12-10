@@ -1,6 +1,8 @@
 #include "registry.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstddef>
 #include <set>
 #include <stdexcept>
@@ -230,32 +232,44 @@ const json &schema() { return registry().schema; }
 
 DeviceInfo decode_device_info(dex::Bytes data)
 {
-  DeviceInfo info;
-  // std::array<T, 0> still occupies one byte in device::InfoData<0>.
-  if(data.size == sizeof(dex::device::InfoData<0>))
-  {
-    info.firmware = decode_exact<dex::device::InfoData<0>>(data).firmwareVersion;
-    return info;
-  }
-  if(data.size < sizeof(dex::Version))
-    throw reflect::Error("Info payload too short");
-  info.firmware = decode_exact<dex::Version>({data.data, sizeof(dex::Version)});
-  const auto bytes = data.size - sizeof(dex::Version);
-  // Typed entries (InfoData + type byte) are preferred; legacy entries have no type.
-  constexpr auto typedSize = sizeof(dex::peripheral::InfoData) + 1;
-  const bool typed = bytes % typedSize == 0;
-  const auto stride = typed ? typedSize : sizeof(dex::peripheral::InfoData);
-  if(bytes % stride != 0)
+  dex::device::InfoLayout layout;
+  if(!dex::device::info_layout(data.data, data.size, layout))
     throw reflect::Error("Invalid Info payload size " + std::to_string(data.size));
-  for(std::size_t offset = sizeof(dex::Version); offset < data.size; offset += stride)
+  DeviceInfo info;
+  info.firmware = layout.firmware;
+  if(layout.hasMac)
+    info.mac = layout.mac;
+  for(std::size_t i = 0; i < layout.count; ++i)
   {
-    const auto entry = decode_exact<dex::peripheral::InfoData>({data.data + offset, sizeof(dex::peripheral::InfoData)});
-    DeviceInfo::Entry e{entry.id, std::nullopt, entry.version, entry.capabilities};
-    if(typed)
-      e.type = data.data[offset + sizeof(dex::peripheral::InfoData)];
+    const auto *entry = data.data + layout.offset + i * layout.stride;
+    const auto p = decode_exact<dex::peripheral::InfoData>({entry, sizeof(dex::peripheral::InfoData)});
+    DeviceInfo::Entry e{p.id, std::nullopt, p.version, p.capabilities};
+    if(layout.typed())
+      e.type = entry[sizeof(dex::peripheral::InfoData)];
     info.peripherals.push_back(e);
   }
   return info;
+}
+
+std::string mac_key(const dex::device::Mac &mac)
+{
+  char text[13];
+  std::snprintf(text, sizeof(text), "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  return text;
+}
+
+std::string mac_text(const dex::device::Mac &mac)
+{
+  char text[18];
+  std::snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  return text;
+}
+
+bool is_mac_key(const std::string &key)
+{
+  return key.size() == 12 && std::all_of(key.begin(), key.end(), [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+  });
 }
 
 json device_info_json(const DeviceInfo &info)
@@ -269,7 +283,9 @@ json device_info_json(const DeviceInfo &info)
     entry["type"] = p.type ? json(*p.type) : json();
     peripherals.push_back(std::move(entry));
   }
-  return {{"firmware", reflect::to_json(info.firmware)}, {"peripherals", std::move(peripherals)}};
+  json out = {{"firmware", reflect::to_json(info.firmware)}, {"peripherals", std::move(peripherals)}};
+  out["mac"] = info.mac ? json(mac_text(*info.mac)) : json();
+  return out;
 }
 
 json decode_device_status(dex::Bytes data, dex::StatusData &summary)

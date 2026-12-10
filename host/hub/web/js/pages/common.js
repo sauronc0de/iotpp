@@ -79,8 +79,8 @@ export function DeviceCard({ device }) {
     <div class="card-head">
       <span class=${`dot ${device.online ? 'on' : 'off'}`}></span>
       <div class="grow" style="min-width:0">
-        <h2 style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${device.name || device.key}</h2>
-        <div class="small faint mono">${device.host}:${device.port}${device.firmware ? ` · fw ${device.firmware}` : ''}</div>
+        <h2 style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${device.name || device.mac || device.key}</h2>
+        <div class="small faint mono">${device.mac ? `${device.mac} · ` : ''}${device.addressLost ? 'address lost' : `${device.host}:${device.port}`}${device.firmware ? ` · fw ${device.firmware}` : ''}</div>
       </div>
       <${StatusBadges} status=${device.status} />
     </div>

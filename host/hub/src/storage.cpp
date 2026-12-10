@@ -267,6 +267,38 @@ void Storage::remove_device(const std::string &key)
   s.bind(key).run();
 }
 
+void Storage::merge_device(const std::string &from, const std::string &to)
+{
+  std::lock_guard lock(mutex_);
+  exec("BEGIN IMMEDIATE");
+  try
+  {
+    // ?1 = from, ?2 = to. Signals present in both: move the samples, drop the duplicate.
+    constexpr const char *shared = "SELECT f.id FROM signals f JOIN signals t ON t.device = ?2 "
+                                   "AND t.peripheral = f.peripheral AND t.key = f.key WHERE f.device = ?1";
+    Statement(db_, "INSERT OR IGNORE INTO samples(signal, ts, value) "
+                   "SELECT t.id, s.ts, s.value FROM samples s JOIN signals f ON s.signal = f.id "
+                   "JOIN signals t ON t.device = ?2 AND t.peripheral = f.peripheral AND t.key = f.key "
+                   "WHERE f.device = ?1").bind(from, to).run();
+    Statement(db_, (std::string("DELETE FROM samples WHERE signal IN (") + shared + ")").c_str()).bind(from, to).run();
+    Statement(db_, (std::string("DELETE FROM signals WHERE id IN (") + shared + ")").c_str()).bind(from, to).run();
+    // The rest simply changes owner.
+    Statement(db_, "UPDATE signals SET device = ?2 WHERE device = ?1").bind(from, to).run();
+    Statement(db_, "UPDATE events SET device = ?2 WHERE device = ?1").bind(from, to).run();
+    Statement(db_, "INSERT INTO devices(key, host, port, name) SELECT ?2, host, port, name FROM devices WHERE key = ?1 "
+                   "ON CONFLICT(key) DO UPDATE SET name = CASE WHEN devices.name = '' THEN excluded.name "
+                   "ELSE devices.name END").bind(from, to).run();
+    Statement(db_, "DELETE FROM devices WHERE key = ?1").bind(from).run();
+    exec("COMMIT");
+  }
+  catch(...)
+  {
+    sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+    throw;
+  }
+  signalCache_.clear();
+}
+
 std::vector<DeviceRow> Storage::devices()
 {
   std::lock_guard lock(mutex_);

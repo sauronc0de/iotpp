@@ -67,6 +67,9 @@ public:
 
   void save_device(const DeviceRow &device);
   void remove_device(const std::string &key);
+  // Moves everything stored under `from` (row, signals, samples, events) to `to`,
+  // merging signals both have. The name of `from` is kept if `to` has none.
+  void merge_device(const std::string &from, const std::string &to);
   std::vector<DeviceRow> devices();
 
   void prune(std::int64_t olderThanMs);

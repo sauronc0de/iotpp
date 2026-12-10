@@ -141,7 +141,7 @@ UDP from the container.
 
 | CMD | Request DATA | Successful response DATA |
 |---|---|---|
-| `Info` | None | Firmware version + typed peripheral entries when OTA is enabled; otherwise `dex::device::InfoData<0>` |
+| `Info` | None | `dex::device::InfoHeader` (firmware version, factory WiFi MAC, peripheral count) + typed peripheral entries |
 | `Status` | None | `dex::StatusData` (ready, no errors or notifications) |
 | `Reset` | None | None; replies OK before restarting |
 

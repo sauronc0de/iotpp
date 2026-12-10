@@ -2,6 +2,7 @@
 import { state, update, pushSamples } from './store.js';
 import { notifyEvent } from './components/toasts.js';
 import { refreshSignals, rebuildSignals } from './schema.js';
+import { navigate, parse } from './router.js';
 
 export async function api(path, { method = 'GET', body } = {}) {
   const response = await fetch('/api' + path, {
@@ -50,8 +51,12 @@ export function connect() {
     update((s) => ({ devices: { ...s.devices, [device.key]: device } }));
   });
   source.addEventListener('removed', (e) => {
-    const { key } = JSON.parse(e.data);
+    const { key, replacedBy } = JSON.parse(e.data);
     update((s) => { const devices = { ...s.devices }; delete devices[key]; return { devices }; });
+    // Identified by its MAC: keep showing the same board under its new key.
+    const { parts } = parse();
+    if (replacedBy && parts[0] === 'device' && parts[1] === key) navigate(`/device/${encodeURIComponent(replacedBy)}`);
+    if (replacedBy) refreshSignals();
   });
   source.addEventListener('samples', (e) => {
     const sample = JSON.parse(e.data);

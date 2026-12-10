@@ -33,7 +33,7 @@ export function Events() {
         [k, html`${v.label}${s.counts[k] ? html` <span class="count" style=${`background:var(--${v.tone})`}>${s.counts[k]}</span>` : ''}`])]} />
       <div class="row">
         <select value=${device} onChange=${(e) => setDevice(e.target.value)}><option value="">All devices</option>
-          ${Object.values(s.devices).map((d) => html`<option value=${d.key}>${d.name || d.key}</option>`)}</select>
+          ${Object.values(s.devices).map((d) => html`<option value=${d.key}>${d.name || d.mac || d.key}</option>`)}</select>
         <label class="row small"><${Toggle} checked=${unacked} onChange=${setUnacked} /> Unread only</label>
         <${Button} icon="check" disabled=${!total} onClick=${() => ack([])}>Mark all read<//>
         ${'Notification' in window && Notification.permission === 'default' ? html`<${Button} icon="bell"

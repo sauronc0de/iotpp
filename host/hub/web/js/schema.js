@@ -6,7 +6,7 @@ import { api } from './api.js';
 export const typeInfo = (type) => state.schema?.types.find((t) => t.type === type);
 export const enumDef = (name) => state.schema?.enums[name];
 export const enumLabel = (name, value) => enumDef(name)?.values.find((v) => v.value === value)?.name ?? String(value);
-export const deviceName = (key) => state.devices[key]?.name || key;
+export const deviceName = (key) => state.devices[key]?.name || state.devices[key]?.mac || key;
 export const commandDef = (name) => state.schema?.commands.find((c) => c.name === name);
 export const peripheralLabel = (p) => `${p.typeName || 'Unknown'} #${p.id}`;
 

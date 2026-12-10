@@ -52,7 +52,7 @@ function Console() {
   return html`<div class="grid two" style="align-items:start">
     <${Card} title="Request" icon="send">
       <div class="field"><label>Device</label><select value=${key} onChange=${(e) => { setKey(e.target.value); setDraft(null); }}>
-        ${devices.map((d) => html`<option value=${d.key}>${d.name || d.key} (${d.host})</option>`)}</select></div>
+        ${devices.map((d) => html`<option value=${d.key}>${d.name || d.mac || d.key} (${d.host})</option>`)}</select></div>
       <div class="field"><label>Command</label><select value=${cmd} onChange=${(e) => { setCmd(e.target.value); setDraft(null); setWrite(false); }}>
         ${s.schema.commands.map((c) => html`<option value=${c.name}>${c.name} (${hex(c.value)})</option>`)}</select></div>
       ${def?.peripheral && !raw ? html`<div class="field"><label>Peripheral</label>

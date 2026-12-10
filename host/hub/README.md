@@ -137,6 +137,25 @@ request can never be mistaken for the answer to a later one (DEX replies have
 no sequence number). Exchanges with one device are serialized; polling runs
 on at most `--poll-workers` (default 8) concurrent workers.
 
+## Device identity
+
+A device is its factory WiFi MAC, reported in DEX `Info` (`InfoHeader`), not
+its IP. The device key is the MAC without separators (`a0dd6c791b00`); the API
+also returns it as `mac` (`a0:dd:6c:79:1b:00`) next to the current `host`.
+
+- A board first heard from an unknown address (a publication, a discovery reply)
+  is kept under that address until its `Info` reports the MAC; then everything
+  stored under the address (signals, samples, events, name) merges into the board.
+- A known board at a new address keeps its key and history (`Address changed`).
+- When an address answers with another MAC, the previous owner is marked
+  `addressLost` and is no longer polled until it shows up again.
+- A device that comes back online is re-identified at once, so a reused address
+  is not mistaken for the board that had it before.
+- Firmware without device identity (no `InfoHeader`), and sleeping devices that
+  never answer `Info`, stay keyed by their address as before.
+
+Databases keyed by IP migrate by themselves the first time each device answers.
+
 ## Storage
 
 SQLite (WAL). Samples live in a narrow `samples(signal, ts, value)` table

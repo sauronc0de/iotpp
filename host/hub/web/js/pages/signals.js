@@ -61,7 +61,7 @@ export function Signals() {
         <div class="search"><${Icon} name="search" size=${15} /><input placeholder="Search signals…" value=${search} onInput=${filter('q', setSearch)} /></div>
         <div class="row" style="gap:6px">
           <select class="grow" value=${device} onChange=${filter('device', setDevice)}><option value="">All devices</option>
-            ${Object.values(s.devices).map((d) => html`<option value=${d.key}>${d.name || d.key}</option>`)}</select>
+            ${Object.values(s.devices).map((d) => html`<option value=${d.key}>${d.name || d.mac || d.key}</option>`)}</select>
           <select class="grow" value=${type} onChange=${filter('type', setType)}><option value="">All types</option>
             ${types.map((t) => html`<option>${t}</option>`)}</select>
         </div>
