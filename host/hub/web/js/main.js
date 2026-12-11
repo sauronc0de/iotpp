@@ -59,7 +59,7 @@ function App() {
 
   return html`<div class="app">
     <aside class="sidebar">
-      <div class="brand"><div class="brand-logo"><${Icon} name="activity" size=${18} /></div>
+      <div class="brand"><img class="brand-logo" src="/icons/icon-192.png" alt="" width="32" height="32" />
         <div>iotpp hub<small>DEX device manager</small></div></div>
       <nav class="nav">${PAGES.map(([path, label, icon]) => html`<a href=${`#/${path}`}
           class=${entry[0] === path ? 'active' : ''}><${Icon} name=${icon} /><span class="label">${label}</span>
