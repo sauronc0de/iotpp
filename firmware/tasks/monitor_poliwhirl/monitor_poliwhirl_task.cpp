@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdio>
 #include <iterator>
+#include <type_traits>
 #include "dex.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -13,29 +14,30 @@
 #include "freertos/task.h"
 #include "monitoring.hpp"
 #include "mpu6050.hpp"
-#include "poliwhirl_control.hpp"
+#include "laundry_control.hpp"
+#include "machine_detector.hpp"
 #include "sdkconfig.h"
 #include "udp_async.hpp"
 #include "utc.hpp"
 #include "vibration_window.hpp"
 #include "wifi.h"
 
-// Poliwhirl: reads each MPU-6050's FIFO at 250 Hz, summarizes every sample
-// window and publishes the summaries like Pikachu (15-minute FIFO, periodic
-// sends). Each sensor is its own peripheral instance on its own I2C bus, with
-// its own configuration and status. Detection is not implemented yet:
-// `machine` is Unknown (detailed mode).
+// Laundry monitoring: one MPU-6050 per machine, each on its own I2C bus and
+// its own DEX peripheral instance: Poliwag on the dryer (on top), Poliwhirl on
+// the washer. The FIFO is read at 250 Hz and every sample window is summarized
+// and published like Pikachu (15-minute FIFO, periodic sends). Each window also
+// drives the machine's on/off detector; the washer's discounts the share of the
+// dryer's vibration that reaches it.
 namespace
 {
-constexpr char TAG[] = "poliwhirl";
+constexpr char TAG[] = "laundry";
 constexpr std::int64_t RetryUs = 5000000;
 constexpr std::int64_t ReplayGapUs = 20000; // Bounded replay: at most 50 packets/s.
+constexpr std::int64_t ShareMaxAgeUs = 5000000; // Dryer share older than this is not used.
 constexpr TickType_t LoopTicks = pdMS_TO_TICKS(20); // FIFO holds ~340 ms at 250 Hz.
 constexpr auto MonitoringCommand = dex::CommandId::PeripheralMonitoring;
-using Poliwhirl = dex::Poliwhirl::MonitoringPublication;
-using Publication = dex::ResponsePacket<dex::peripheral::AddressedData<Poliwhirl>>;
-using History = monitoring::HistoryOf<Poliwhirl>;
-static_assert(sizeof(Publication) == 57);
+using Dryer = dex::Poliwag::Peripheral;
+using Washer = dex::Poliwhirl::Peripheral;
 
 // One sensor: its DEX peripheral instance and its I2C bus.
 struct Instance
@@ -45,36 +47,57 @@ struct Instance
   gpio_num_t sda, scl;
   std::uint8_t address;
 };
-constexpr Instance Instances[] = {
-    {CONFIG_POLIWHIRL_PERIPHERAL_ID, CONFIG_POLIWHIRL_I2C_PORT, static_cast<gpio_num_t>(CONFIG_POLIWHIRL_SDA_GPIO),
-     static_cast<gpio_num_t>(CONFIG_POLIWHIRL_SCL_GPIO), CONFIG_POLIWHIRL_ADDRESS},
-#if CONFIG_POLIWHIRL_SECOND
-    {CONFIG_POLIWHIRL_SECOND_PERIPHERAL_ID, CONFIG_POLIWHIRL_SECOND_I2C_PORT,
-     static_cast<gpio_num_t>(CONFIG_POLIWHIRL_SECOND_SDA_GPIO), static_cast<gpio_num_t>(CONFIG_POLIWHIRL_SECOND_SCL_GPIO),
-     CONFIG_POLIWHIRL_SECOND_ADDRESS},
+#if CONFIG_POLIWAG
+constexpr Instance DryerInstance{CONFIG_POLIWAG_PERIPHERAL_ID, CONFIG_POLIWAG_I2C_PORT,
+                                 static_cast<gpio_num_t>(CONFIG_POLIWAG_SDA_GPIO),
+                                 static_cast<gpio_num_t>(CONFIG_POLIWAG_SCL_GPIO), CONFIG_POLIWAG_ADDRESS};
 #endif
-};
-constexpr std::size_t InstanceCount = std::size(Instances);
-#if CONFIG_POLIWHIRL_SECOND
-static_assert(CONFIG_POLIWHIRL_SECOND_I2C_PORT != CONFIG_POLIWHIRL_I2C_PORT, "Each Poliwhirl sensor needs its own I2C controller");
-static_assert(CONFIG_POLIWHIRL_SECOND_PERIPHERAL_ID != CONFIG_POLIWHIRL_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+#if CONFIG_POLIWHIRL
+constexpr Instance WasherInstance{CONFIG_POLIWHIRL_PERIPHERAL_ID, CONFIG_POLIWHIRL_I2C_PORT,
+                                  static_cast<gpio_num_t>(CONFIG_POLIWHIRL_SDA_GPIO),
+                                  static_cast<gpio_num_t>(CONFIG_POLIWHIRL_SCL_GPIO), CONFIG_POLIWHIRL_ADDRESS};
+#endif
+static_assert(CONFIG_POLIWAG || CONFIG_POLIWHIRL, "Laundry monitoring needs the dryer or the washer sensor");
+#if CONFIG_POLIWAG && CONFIG_POLIWHIRL
+static_assert(CONFIG_POLIWAG_I2C_PORT != CONFIG_POLIWHIRL_I2C_PORT, "Each sensor needs its own I2C controller");
+static_assert(CONFIG_POLIWAG_PERIPHERAL_ID != CONFIG_POLIWHIRL_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
 #endif
 
 SemaphoreHandle_t controlMutex = nullptr; // Guards every instance's Control.
 
+// The dryer's latest window, for the washer's cross-talk. Both monitors run in
+// the same task: no locking needed.
+struct DryerShare
+{
+  bool valid = false;
+  double lowMg = 0; // RMS below 30 Hz
+  std::int64_t atUs = 0;
+} dryerShare;
+
+template <typename P>
 struct Monitor
 {
+  using Config = typename P::Config;
+  using Publication = typename P::Monitoring;
+  using Sample = decltype(Publication::data);
+  using History = monitoring::HistoryOf<Publication>;
+  using Packet = dex::ResponsePacket<dex::peripheral::AddressedData<Publication>>;
+  static constexpr bool IsWasher = std::is_same_v<P, Washer>;
+
   const Instance *instance = nullptr;
-  poliwhirl::Control *control = nullptr;
+  laundry::Control<P> *control = nullptr;
   std::atomic<bool> sensorReady{false};
+  std::atomic<dex::vibration::Machine> machine{dex::vibration::Machine::Unknown};
   mpu6050::Sensor sensor;
   udp::AsyncClient collector;
   History history;
   void *storage = nullptr;
   std::size_t historySlots = 0;
-  dex::Poliwhirl::ConfigData config{};
+  Config config{};
   std::uint32_t configRevision = 0;
-  poliwhirl::Window window;
+  laundry::Window window;
+  laundry::Detector detector;
+  Sample sample{};
   mpu6050::Reading readings[64];
   std::int64_t windowStart = 0, windowEnd = 0;
   std::uint32_t inFlight = 0, sensorErrors = 0;
@@ -94,11 +117,12 @@ struct Monitor
     if(now < nextDiagnostics)
       return;
     nextDiagnostics = now + 30000000;
-    ESP_LOGI(TAG, "#%u monitoring %s -> %s:%u, window/publish=%u/%u ms; sensor=%s, windows/sent/lost=%u/%u/%u, queued=%u, FIFO overflows/resyncs=%u/%u, slowest close=%u us, UDP=%s",
-             unsigned(instance->id), config.monitoring.enabled ? "enabled" : "disabled", CONFIG_MONITOR_HOST, unsigned(CONFIG_POLIWHIRL_PORT),
+    ESP_LOGI(TAG, "%s #%u monitoring %s -> %s:%u, window/publish=%u/%u ms; sensor=%s, windows/sent/lost=%u/%u/%u, queued=%u, FIFO overflows/resyncs=%u/%u, slowest close=%u us, UDP=%s; machine=%s, level=%.1f mg",
+             P::name, unsigned(instance->id), config.monitoring.enabled ? "enabled" : "disabled", CONFIG_MONITOR_HOST, unsigned(CONFIG_POLIWHIRL_PORT),
              unsigned(config.monitoring.samplePeriodMs), unsigned(config.monitoring.publishPeriodMs),
              sensorReady ? "ready" : "not ready", unsigned(accepted), unsigned(sent), unsigned(lostWindows),
-             unsigned(history.size()), unsigned(sensor.overflows()), unsigned(sensor.resyncs()), unsigned(closeUs), collector.ready() ? "ready" : "not ready");
+             unsigned(history.size()), unsigned(sensor.overflows()), unsigned(sensor.resyncs()), unsigned(closeUs), collector.ready() ? "ready" : "not ready",
+             machine == dex::vibration::Machine::On ? "ON" : machine == dex::vibration::Machine::Off ? "OFF" : "unknown", detector.level());
   }
 
   void configuration(std::int64_t now)
@@ -144,8 +168,8 @@ struct Monitor
       replacement = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if(replacement == nullptr)
     {
-      ESP_LOGE(TAG, "#%u 15-minute FIFO needs %u bytes; internal free/largest block: %u/%u bytes",
-               unsigned(instance->id), unsigned(bytes), unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+      ESP_LOGE(TAG, "%s #%u 15-minute FIFO needs %u bytes; internal free/largest block: %u/%u bytes",
+               P::name, unsigned(instance->id), unsigned(bytes), unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
       nextAllocation = now + 30000000;
       return;
@@ -160,7 +184,7 @@ struct Monitor
     storage = replacement;
     historySlots = slots;
     nextPublish = now + config.monitoring.publishPeriodMs * 1000LL;
-    ESP_LOGI(TAG, "#%u 15-minute FIFO: %u slots, %u bytes", unsigned(instance->id), unsigned(slots), unsigned(bytes));
+    ESP_LOGI(TAG, "%s #%u 15-minute FIFO: %u slots, %u bytes", P::name, unsigned(instance->id), unsigned(slots), unsigned(bytes));
   }
 
   void acquisition(std::int64_t now)
@@ -170,10 +194,10 @@ struct Monitor
       if(now < nextSensor)
         return;
       const auto error = sensor.initialize({instance->port, instance->sda, instance->scl, instance->address,
-                                            dex::Poliwhirl::SensorRateHz});
+                                            dex::vibration::SensorRateHz});
       if(error != ESP_OK)
       {
-        ESP_LOGW(TAG, "#%u MPU-6050 not available: %s; retrying", unsigned(instance->id), esp_err_to_name(error));
+        ESP_LOGW(TAG, "%s #%u MPU-6050 not available: %s; retrying", P::name, unsigned(instance->id), esp_err_to_name(error));
         if(!wiringChecked)
           check_wiring();
         nextSensor = now + RetryUs;
@@ -189,7 +213,7 @@ struct Monitor
     if(error == ESP_ERR_INVALID_SIZE)
     {
       // Readings were lost: the window would misreport its rate and spectrum.
-      ESP_LOGW(TAG, "#%u MPU-6050 FIFO overflow; window discarded", unsigned(instance->id));
+      ESP_LOGW(TAG, "%s #%u MPU-6050 FIFO overflow; window discarded", P::name, unsigned(instance->id));
       ++lostWindows;
       restart_window(now);
       return;
@@ -198,8 +222,9 @@ struct Monitor
     {
       if(++sensorErrors >= 10)
       {
-        ESP_LOGE(TAG, "#%u MPU-6050 stopped answering: %s; reinitializing", unsigned(instance->id), esp_err_to_name(error));
+        ESP_LOGE(TAG, "%s #%u MPU-6050 stopped answering: %s; reinitializing", P::name, unsigned(instance->id), esp_err_to_name(error));
         sensorReady = false;
+        lose_detection();
       }
       return;
     }
@@ -210,25 +235,75 @@ struct Monitor
       return;
     if(!window.plausible())
     {
-      ESP_LOGW(TAG, "#%u MPU-6050 readings out of step; FIFO resynchronized, window discarded", unsigned(instance->id));
+      ESP_LOGW(TAG, "%s #%u MPU-6050 readings out of step; FIFO resynchronized, window discarded", P::name, unsigned(instance->id));
       sensor.resynchronize();
       ++lostWindows;
       restart_window(now);
       return;
     }
+    const double seconds = (now - windowStart) / 1e6;
+    // The rate the sensor really delivered, which the spectrum is based on.
+    const double rate = seconds > 0 && window.count() != 0 ? window.count() / seconds : dex::vibration::SensorRateHz;
+    const auto spectrum = window.analyze(rate);
+    detect(now, spectrum);
     const auto utc = utc::get();
     if(config.monitoring.enabled && storage != nullptr && window.count() != 0 && utc != 0)
     {
       float temperature = 0;
       sensor.temperature(temperature);
-      const double seconds = (now - windowStart) / 1e6;
-      // The rate the sensor really delivered, which the spectrum is based on.
-      const double rate = seconds > 0 ? window.count() / seconds : dex::Poliwhirl::SensorRateHz;
-      history.push({utc, window.summarize(rate, temperature)}, static_cast<std::uint32_t>(now / 1000000));
+      window.summarize(sample, spectrum, temperature);
+      history.push({utc, sample}, static_cast<std::uint32_t>(now / 1000000));
       ++accepted;
-      closeUs = std::max<std::uint32_t>(closeUs, esp_timer_get_time() - now);
     }
+    closeUs = std::max<std::uint32_t>(closeUs, esp_timer_get_time() - now);
     restart_window(now);
+  }
+
+  // Vibration power (mg²) below 30 Hz: bands 0 and 1.
+  static double low_power(const laundry::Window::Spectrum &spectrum)
+  {
+    return spectrum.bands[0] * spectrum.bands[0] + spectrum.bands[1] * spectrum.bands[1];
+  }
+
+  // One step of the on/off detector per window; fills the detection fields.
+  // Dryer: its whole vibration. Washer: below 30 Hz, minus the dryer's share there.
+  void detect(std::int64_t now, const laundry::Window::Spectrum &spectrum)
+  {
+    sample = Sample{};
+    if(window.count() == 0)
+      return;
+    double power = 0;
+    if constexpr(IsWasher)
+    {
+      double share = 0;
+      if(dryerShare.valid && now - dryerShare.atUs < ShareMaxAgeUs)
+        share = config.crossTalk / 1000.0 * dryerShare.lowMg;
+      power = low_power(spectrum) - share * share;
+      sample.crossTalk = laundry::saturate<std::uint16_t>(share * 10);
+    }
+    else
+    {
+      const double vibration = window.vibration_mg();
+      power = vibration * vibration;
+      dryerShare = {true, std::sqrt(low_power(spectrum)), now};
+    }
+    detector.update(now / 1e6, power, config.detection);
+    const auto state = detector.state();
+    if(state != machine.load())
+      ESP_LOGI(TAG, "%s #%u machine %s (level %.1f mg)", P::name, unsigned(instance->id),
+               state == dex::vibration::Machine::On ? "ON" : state == dex::vibration::Machine::Off ? "OFF" : "unknown",
+               detector.level());
+    machine = state;
+    sample.machine = state;
+    sample.level = laundry::saturate<std::uint16_t>(detector.level() * 10);
+  }
+
+  void lose_detection()
+  {
+    detector.reset();
+    machine = dex::vibration::Machine::Unknown;
+    if constexpr(!IsWasher)
+      dryerShare.valid = false;
   }
 
   // Once, when the sensor does not answer: list what is on the bus, with the
@@ -245,7 +320,7 @@ struct Monitor
       char list[8 * 5 + 1] = "none";
       for(std::size_t i = 0; i < count; ++i)
         std::snprintf(list + 5 * i, sizeof(list) - 5 * i, "0x%02x ", found[i]);
-      ESP_LOGW(TAG, "#%u I2C scan SDA=%d SCL=%d%s: %s", unsigned(instance->id), int(swapped ? scl : sda), int(swapped ? sda : scl),
+      ESP_LOGW(TAG, "%s #%u I2C scan SDA=%d SCL=%d%s: %s", P::name, unsigned(instance->id), int(swapped ? scl : sda), int(swapped ? sda : scl),
                swapped ? " (swapped)" : "", list);
     }
   }
@@ -283,7 +358,7 @@ struct Monitor
     }
     if(!draining || !collector.ready() || !wifi::is_connected() || now < nextSend)
       return;
-    Publication publication{};
+    Packet publication{};
     publication.command = MonitoringCommand;
     publication.data.peripheralId = instance->id;
     publication.data.data = *history.front();
@@ -299,52 +374,70 @@ struct Monitor
 };
 
 // Static: stable callback addresses, and the FIFOs stay out of the task stack.
-#if CONFIG_POLIWHIRL_SECOND
-poliwhirl::Control controls[] = {
-    {CONFIG_POLIWHIRL_PERIPHERAL_ID, CONFIG_POLIWHIRL_SAMPLE_PERIOD_MS, CONFIG_POLIWHIRL_PUBLISH_PERIOD_MS},
-    {CONFIG_POLIWHIRL_SECOND_PERIPHERAL_ID, CONFIG_POLIWHIRL_SAMPLE_PERIOD_MS, CONFIG_POLIWHIRL_PUBLISH_PERIOD_MS}};
-#else
-poliwhirl::Control controls[] = {
-    {CONFIG_POLIWHIRL_PERIPHERAL_ID, CONFIG_POLIWHIRL_SAMPLE_PERIOD_MS, CONFIG_POLIWHIRL_PUBLISH_PERIOD_MS}};
+#if CONFIG_POLIWAG
+laundry::Control<Dryer> dryerControl{CONFIG_POLIWAG_PERIPHERAL_ID, CONFIG_POLIWHIRL_SAMPLE_PERIOD_MS,
+                                     CONFIG_POLIWHIRL_PUBLISH_PERIOD_MS};
+Monitor<Dryer> dryer;
 #endif
-static_assert(std::size(controls) == InstanceCount);
-Monitor monitors[InstanceCount];
+#if CONFIG_POLIWHIRL
+laundry::Control<Washer> washerControl{CONFIG_POLIWHIRL_PERIPHERAL_ID, CONFIG_POLIWHIRL_SAMPLE_PERIOD_MS,
+                                       CONFIG_POLIWHIRL_PUBLISH_PERIOD_MS};
+Monitor<Washer> washer;
+#endif
 
-Monitor *monitor_of(const dex::Request &request)
+// Calls f(monitor) on every configured monitor, the dryer first: the washer
+// then uses the dryer's window of the same loop.
+template <typename F>
+void for_each_monitor(F &&f)
 {
-  if(request.data.data == nullptr || request.data.size == 0)
-    return nullptr;
-  for(auto &monitor : monitors)
-    if(monitor.instance->id == request.data.data[0])
-      return &monitor;
-  return nullptr;
+#if CONFIG_POLIWAG
+  f(dryer);
+#endif
+#if CONFIG_POLIWHIRL
+  f(washer);
+#endif
+}
+
+// Calls f(monitor) on the monitor of peripheral `id`; false when there is none.
+template <typename F>
+bool with_monitor(std::uint8_t id, F &&f)
+{
+  bool found = false;
+  for_each_monitor([&](auto &monitor) {
+    if(!found && monitor.instance->id == id)
+    {
+      found = true;
+      f(monitor);
+    }
+  });
+  return found;
 }
 
 // One task drives every sensor: each step is short and the buses are separate,
 // so a slow or missing sensor never starves the other one's FIFO.
-void monitor_poliwhirl_task(void *)
+void monitor_laundry_task(void *)
 {
   auto nextWake = xTaskGetTickCount();
   while(true)
   {
-    for(auto &monitor : monitors)
-    {
+    for_each_monitor([](auto &monitor) {
       const auto now = esp_timer_get_time();
       monitor.configuration(now);
       monitor.network(now);
       monitor.acquisition(now);
       monitor.publish(now);
       monitor.diagnostics(now);
-    }
+    });
     xTaskDelayUntil(&nextWake, LoopTicks);
   }
 }
 
-dex::ProcessResult status_reply(const Monitor &monitor, const dex::Request &request, std::uint8_t *response,
+template <typename P>
+dex::ProcessResult status_reply(const Monitor<P> &monitor, const dex::Request &request, std::uint8_t *response,
                                 std::size_t capacity)
 {
   dex::Error error = dex::Error::None;
-  dex::peripheral::AddressedData<dex::Poliwhirl::StatusData> packet{};
+  dex::peripheral::AddressedData<typename P::Status> packet{};
   if(request.data.size != 1)
     error = dex::Error::InvalidParameter;
   else
@@ -355,42 +448,47 @@ dex::ProcessResult status_reply(const Monitor &monitor, const dex::Request &requ
     status.state = !ready ? dex::State::Fault : monitor.config.monitoring.enabled ? dex::State::Running : dex::State::Disabled;
     status.errors = ready ? dex::Error::None : dex::Error::SensorFailed;
     status.notifications = dex::Notification::None;
-    status.machine = dex::Poliwhirl::Machine::Unknown;
+    status.machine = monitor.machine;
   }
   const auto encoded = dex::encode_response(
       {request.command, error, error == dex::Error::None ? dex::as_bytes(packet) : dex::Bytes{}}, response, capacity);
+  return {encoded.error, encoded.size, dex::Action::None};
+}
+
+dex::ProcessResult reply_error(const dex::Request &request, dex::Error error, std::uint8_t *response, std::size_t capacity)
+{
+  const auto encoded = dex::encode_response({request.command, error, {}}, response, capacity);
   return {encoded.error, encoded.size, dex::Action::None};
 }
 } // namespace
 
 bool is_monitor_poliwhirl_peripheral(std::uint8_t id)
 {
-  for(const auto &instance : Instances)
-    if(instance.id == id)
-      return true;
-  return false;
+  return with_monitor(id, [](auto &) {});
 }
 
 dex::ProcessResult process_monitor_poliwhirl_request(const dex::Request &request, std::uint8_t *response, std::size_t capacity)
 {
-  auto *monitor = monitor_of(request);
-  if(monitor == nullptr)
-  {
-    const auto encoded = dex::encode_response({request.command, dex::Error::InvalidParameter, {}}, response, capacity);
-    return {encoded.error, encoded.size, dex::Action::None};
-  }
-  if(request.command == dex::CommandId::PeripheralStatus)
-    return status_reply(*monitor, request, response, capacity);
-  config_store::Transaction transaction;
-  if(!transaction)
-  {
-    const auto encoded = dex::encode_response({request.command, dex::Error::NotReady, {}}, response, capacity);
-    return {encoded.error, encoded.size, dex::Action::None};
-  }
-  xSemaphoreTake(controlMutex, portMAX_DELAY);
-  const auto result = monitor->control->process(request, response, capacity);
-  xSemaphoreGive(controlMutex);
-  return result;
+  if(request.data.data == nullptr || request.data.size == 0)
+    return reply_error(request, dex::Error::InvalidParameter, response, capacity);
+  dex::ProcessResult result{};
+  const bool found = with_monitor(request.data.data[0], [&](auto &monitor) {
+    if(request.command == dex::CommandId::PeripheralStatus)
+    {
+      result = status_reply(monitor, request, response, capacity);
+      return;
+    }
+    config_store::Transaction transaction;
+    if(!transaction)
+    {
+      result = reply_error(request, dex::Error::NotReady, response, capacity);
+      return;
+    }
+    xSemaphoreTake(controlMutex, portMAX_DELAY);
+    result = monitor.control->process(request, response, capacity);
+    xSemaphoreGive(controlMutex);
+  });
+  return found ? result : reply_error(request, dex::Error::InvalidParameter, response, capacity);
 }
 
 esp_err_t restore_monitor_poliwhirl_config()
@@ -398,31 +496,43 @@ esp_err_t restore_monitor_poliwhirl_config()
   controlMutex = xSemaphoreCreateMutex();
   if(controlMutex == nullptr)
     return ESP_ERR_NO_MEM;
-  for(std::size_t i = 0; i < InstanceCount; ++i)
-  {
-    auto &monitor = monitors[i];
-    monitor.instance = &Instances[i];
-    monitor.control = &controls[i];
+#if CONFIG_POLIWAG
+  dryer.instance = &DryerInstance;
+  dryer.control = &dryerControl;
+#endif
+#if CONFIG_POLIWHIRL
+  washer.instance = &WasherInstance;
+  washer.control = &washerControl;
+#endif
+  esp_err_t error = ESP_OK;
+  for_each_monitor([&](auto &monitor) {
+    if(error != ESP_OK)
+      return;
     const auto result = monitor.control->restore();
     if(result != config_store::Result::Ok && result != config_store::Result::NotFound)
     {
-      ESP_LOGE(TAG, "#%u cannot restore Poliwhirl configuration (%d)", unsigned(Instances[i].id), int(result));
-      return ESP_FAIL;
+      ESP_LOGE(TAG, "#%u cannot restore its configuration (%d)", unsigned(monitor.instance->id), int(result));
+      error = ESP_FAIL;
+      return;
     }
-    if(!poliwhirl::Control::valid(monitor.control->config()))
-      return ESP_ERR_INVALID_ARG;
+    if(!monitor.control->valid(monitor.control->config()))
+    {
+      error = ESP_ERR_INVALID_ARG;
+      return;
+    }
     monitor.config = monitor.control->config();
     monitor.configRevision = monitor.control->revision();
-  }
-  return ESP_OK;
+  });
+  return error;
 }
 
 esp_err_t start_monitor_poliwhirl_task()
 {
-  for(const auto &instance : Instances)
-    if(instance.sda == instance.scl)
-      return ESP_ERR_INVALID_ARG;
-  // The sensor is initialized by the task and retried: a missing or loose MPU
+  bool pins = true;
+  for_each_monitor([&](auto &monitor) { pins = pins && monitor.instance->sda != monitor.instance->scl; });
+  if(!pins)
+    return ESP_ERR_INVALID_ARG;
+  // The sensors are initialized by the task and retried: a missing or loose MPU
   // is reported as SensorFailed instead of stopping the device.
-  return xTaskCreate(monitor_poliwhirl_task, "poliwhirl", 8192, nullptr, 4, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+  return xTaskCreate(monitor_laundry_task, "laundry", 8192, nullptr, 4, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

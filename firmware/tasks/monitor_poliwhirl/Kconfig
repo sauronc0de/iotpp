@@ -1,42 +1,93 @@
-menu "Poliwhirl washer/dryer monitoring (MPU-6050)"
+menu "Laundry monitoring (MPU-6050 per machine)"
 
-    config POLIWHIRL_SDA_GPIO
-        int "I2C SDA GPIO"
+    config POLIWAG
+        bool "Poliwag: dryer sensor"
+        default y
+        help
+            MPU-6050 on the dryer (on top of the washer). DEX peripheral
+            type Poliwag: dryer on/off plus the detailed vibration summary.
+
+    config POLIWAG_SDA_GPIO
+        int "Dryer sensor I2C SDA GPIO"
+        depends on POLIWAG
         range 0 33
         default 21
 
-    config POLIWHIRL_SCL_GPIO
-        int "I2C SCL GPIO"
+    config POLIWAG_SCL_GPIO
+        int "Dryer sensor I2C SCL GPIO"
+        depends on POLIWAG
         range 0 33
         default 22
 
-    config POLIWHIRL_I2C_PORT
-        int "I2C controller"
+    config POLIWAG_I2C_PORT
+        int "Dryer sensor I2C controller"
+        depends on POLIWAG
         range 0 1
         default 0
 
-    config POLIWHIRL_ADDRESS
-        hex "MPU-6050 7-bit I2C address"
+    config POLIWAG_ADDRESS
+        hex "Dryer sensor 7-bit I2C address"
+        depends on POLIWAG
         range 0x68 0x69
         default 0x68
         help
             0x68 with AD0 low (GY-521 default), 0x69 with AD0 high.
 
-    config POLIWHIRL_PERIPHERAL_ID
-        int "Poliwhirl peripheral instance ID"
+    config POLIWAG_PERIPHERAL_ID
+        int "Poliwag peripheral instance ID"
+        depends on POLIWAG
         range 0 255
         default 3
 
+    config POLIWHIRL
+        bool "Poliwhirl: washer sensor"
+        default y
+        help
+            MPU-6050 on the washer. DEX peripheral type Poliwhirl: washer
+            on/off plus the detailed vibration summary. With the dryer sensor
+            also present, the washer level discounts the dryer's share.
+
+    config POLIWHIRL_SDA_GPIO
+        int "Washer sensor I2C SDA GPIO"
+        depends on POLIWHIRL
+        range 0 33
+        default 18
+
+    config POLIWHIRL_SCL_GPIO
+        int "Washer sensor I2C SCL GPIO"
+        depends on POLIWHIRL
+        range 0 33
+        default 19
+
+    config POLIWHIRL_I2C_PORT
+        int "Washer sensor I2C controller (must differ from the dryer's)"
+        depends on POLIWHIRL
+        range 0 1
+        default 1
+
+    config POLIWHIRL_ADDRESS
+        hex "Washer sensor 7-bit I2C address"
+        depends on POLIWHIRL
+        range 0x68 0x69
+        default 0x68
+
+    config POLIWHIRL_PERIPHERAL_ID
+        int "Poliwhirl peripheral instance ID"
+        depends on POLIWHIRL
+        range 0 255
+        default 4
+
     config POLIWHIRL_SAMPLE_PERIOD_MS
-        int "Summary window (ms)"
+        int "Summary window (ms), both sensors"
         range 1000 60000
         default 1000
         help
-            The MPU-6050 is read at 250 Hz; each window is summarized into one
-            sample (per-axis mean, RMS and peak, vibration, dominant frequency).
+            Each MPU-6050 is read at 250 Hz; each window is summarized into one
+            sample (per-axis mean, RMS and peak, vibration, dominant frequency)
+            and is one step of the on/off detection.
 
     config POLIWHIRL_PUBLISH_PERIOD_MS
-        int "Monitoring burst period (ms)"
+        int "Monitoring burst period (ms), both sensors"
         range 1000 3600000
         default 1000
         help
@@ -48,49 +99,5 @@ menu "Poliwhirl washer/dryer monitoring (MPU-6050)"
         int "Monitoring receiver UDP port"
         range 1 65535
         default 4444
-
-endmenu
-
-menu "Poliwhirl second sensor (separate I2C bus)"
-
-    config POLIWHIRL_SECOND
-        bool "Second MPU-6050 on its own I2C bus"
-        default n
-        help
-            A second Poliwhirl peripheral instance, e.g. one sensor per machine.
-            It runs exactly like the first one, with its own pins, I2C
-            controller, peripheral ID, configuration and status. Separate buses
-            keep a fault on one cable from stopping the other sensor and allow
-            the same I2C address on both.
-
-    config POLIWHIRL_SECOND_SDA_GPIO
-        int "I2C SDA GPIO"
-        depends on POLIWHIRL_SECOND
-        range 0 33
-        default 18
-
-    config POLIWHIRL_SECOND_SCL_GPIO
-        int "I2C SCL GPIO"
-        depends on POLIWHIRL_SECOND
-        range 0 33
-        default 19
-
-    config POLIWHIRL_SECOND_I2C_PORT
-        int "I2C controller (must differ from the first sensor's)"
-        depends on POLIWHIRL_SECOND
-        range 0 1
-        default 1
-
-    config POLIWHIRL_SECOND_ADDRESS
-        hex "MPU-6050 7-bit I2C address"
-        depends on POLIWHIRL_SECOND
-        range 0x68 0x69
-        default 0x68
-
-    config POLIWHIRL_SECOND_PERIPHERAL_ID
-        int "Peripheral instance ID"
-        depends on POLIWHIRL_SECOND
-        range 0 255
-        default 4
 
 endmenu

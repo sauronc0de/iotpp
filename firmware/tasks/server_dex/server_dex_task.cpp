@@ -30,24 +30,42 @@ static_assert(CONFIG_OTA_PERIPHERAL_ID != CONFIG_RBAMP_MONITOR_PERIPHERAL_ID,
 #endif
 #ifdef IOTPP_MONITOR_POLIWHIRL
 #include "monitor_poliwhirl_task.hpp"
+// Laundry sensors: Poliwag (dryer) and Poliwhirl (washer) instance IDs.
+#define IOTPP_UNIQUE_ID(id)                                                                                            \
+  static_assert(!defined_ota_id || (id) != ota_id, "DEX peripheral instance IDs must be unique");                     \
+  static_assert(!defined_rbamp_id || (id) != rbamp_id, "DEX peripheral instance IDs must be unique");                 \
+  static_assert(!defined_door_id || (id) != door_id, "DEX peripheral instance IDs must be unique")
+namespace laundry_ids
+{
 #if defined(IOTPP_OTA)
-static_assert(CONFIG_POLIWHIRL_PERIPHERAL_ID != CONFIG_OTA_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+constexpr bool defined_ota_id = true;
+constexpr int ota_id = CONFIG_OTA_PERIPHERAL_ID;
+#else
+constexpr bool defined_ota_id = false;
+constexpr int ota_id = -1;
 #endif
 #if defined(IOTPP_MONITOR_RBAMP)
-static_assert(CONFIG_POLIWHIRL_PERIPHERAL_ID != CONFIG_RBAMP_MONITOR_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+constexpr bool defined_rbamp_id = true;
+constexpr int rbamp_id = CONFIG_RBAMP_MONITOR_PERIPHERAL_ID;
+#else
+constexpr bool defined_rbamp_id = false;
+constexpr int rbamp_id = -1;
 #endif
 #if defined(IOTPP_MONITOR_DOOR)
-static_assert(CONFIG_POLIWHIRL_PERIPHERAL_ID != CONFIG_DOOR_MONITOR_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+constexpr bool defined_door_id = true;
+constexpr int door_id = CONFIG_DOOR_MONITOR_PERIPHERAL_ID;
+#else
+constexpr bool defined_door_id = false;
+constexpr int door_id = -1;
 #endif
-#if CONFIG_POLIWHIRL_SECOND && defined(IOTPP_OTA)
-static_assert(CONFIG_POLIWHIRL_SECOND_PERIPHERAL_ID != CONFIG_OTA_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+#if CONFIG_POLIWAG
+IOTPP_UNIQUE_ID(CONFIG_POLIWAG_PERIPHERAL_ID);
 #endif
-#if CONFIG_POLIWHIRL_SECOND && defined(IOTPP_MONITOR_RBAMP)
-static_assert(CONFIG_POLIWHIRL_SECOND_PERIPHERAL_ID != CONFIG_RBAMP_MONITOR_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
+#if CONFIG_POLIWHIRL
+IOTPP_UNIQUE_ID(CONFIG_POLIWHIRL_PERIPHERAL_ID);
 #endif
-#if CONFIG_POLIWHIRL_SECOND && defined(IOTPP_MONITOR_DOOR)
-static_assert(CONFIG_POLIWHIRL_SECOND_PERIPHERAL_ID != CONFIG_DOOR_MONITOR_PERIPHERAL_ID, "DEX peripheral instance IDs must be unique");
-#endif
+} // namespace laundry_ids
+#undef IOTPP_UNIQUE_ID
 #endif
 #if defined(IOTPP_MONITOR_DOOR) && defined(IOTPP_MONITOR_RBAMP)
 static_assert(CONFIG_DOOR_MONITOR_PERIPHERAL_ID != CONFIG_RBAMP_MONITOR_PERIPHERAL_ID,
@@ -97,9 +115,11 @@ dex::ProcessResult device_info(const dex::Request &request, std::uint8_t *respon
   append(CONFIG_RBAMP_MONITOR_PERIPHERAL_ID, dex::Pikachu::Type, static_cast<Capability>(unsigned(Capability::Monitoring) | unsigned(Capability::Config)));
 #endif
 #ifdef IOTPP_MONITOR_POLIWHIRL
+#if CONFIG_POLIWAG
+  append(CONFIG_POLIWAG_PERIPHERAL_ID, dex::Poliwag::Type, static_cast<Capability>(unsigned(Capability::Monitoring) | unsigned(Capability::Config)));
+#endif
+#if CONFIG_POLIWHIRL
   append(CONFIG_POLIWHIRL_PERIPHERAL_ID, dex::Poliwhirl::Type, static_cast<Capability>(unsigned(Capability::Monitoring) | unsigned(Capability::Config)));
-#if CONFIG_POLIWHIRL_SECOND
-  append(CONFIG_POLIWHIRL_SECOND_PERIPHERAL_ID, dex::Poliwhirl::Type, static_cast<Capability>(unsigned(Capability::Monitoring) | unsigned(Capability::Config)));
 #endif
 #endif
 #ifdef IOTPP_OTA

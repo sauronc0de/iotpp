@@ -29,7 +29,7 @@ ota command works on the profile in `IOTPP_PROFILE` (default `power-meter`):
 | Profile | Tasks | Device |
 |---|---|---|
 | `power-meter` | `server_dex`, `ota`, `monitor_rbamp` (Pikachu) | Consumption meter |
-| `laundry` | `server_dex`, `ota`, `monitor_poliwhirl` (Poliwhirl) | Washer/dryer vibration |
+| `laundry` | `server_dex`, `ota`, `monitor_poliwhirl` (Poliwag, Poliwhirl) | Dryer and washer on/off |
 
 ```sh
 IOTPP_PROFILE=laundry run esp32 menuconfig      # WiFi, monitoring host, OTA URL, pins
@@ -110,24 +110,47 @@ reissues the server certificate (for example after an IP change, `run ota setup
 <new-ip>`) without reflashing devices. The WiFi credentials and monitoring host are
 compiled in, so every release must be built with the same local `sdkconfig`.
 
-## Washer/dryer vibration — Poliwhirl (type 61)
+## Dryer and washer — Poliwag (type 60) and Poliwhirl (type 61)
 
-`monitor_poliwhirl` reads an MPU-6050 (GY-521) over I2C through its hardware FIFO
-at 250 Hz and summarizes every window (`samplePeriodMs`, 1 s by default) into one
-sample: per-axis mean (with gravity), RMS and peak of the accelerometer and the
-gyroscope, the vibration (RMS of |acceleration|), the dominant frequency and its
-amplitude (Hann-windowed DFT over the first 256 readings), the die temperature and
-the number of readings. Samples are queued for 15 minutes and published every
-`publishPeriodMs` (1 s by default: each sample as it is taken), like Pikachu.
+`monitor_poliwhirl` reads one MPU-6050 (GY-521) per machine, each on its own I2C
+controller and DEX peripheral instance:
 
-`machine` (None, Washer, Dryer, Both) is `Unknown` for now: this detailed mode
-collects data to choose the detection algorithm. Wiring: VCC to 3V3, GND, SDA and
-SCL to the pins in **Poliwhirl washer/dryer monitoring** (21/22 by default), INT to
-GPIO34 (reserved for wake-on-motion). A second sensor (`CONFIG_POLIWHIRL_SECOND`,
-on in the `laundry` profile) is another Poliwhirl instance (#4) on its own I2C
-controller (bus 1: SDA 18, SCL 19, INT 35), with its own configuration and status:
-one sensor per machine. When the sensor does not answer, the log lists
-the I2C addresses found with the configured pins and with SDA/SCL swapped.
+| Machine | Type | Instance | I2C | SDA / SCL / INT |
+|---|---|---|---|---|
+| Dryer (on top) | Poliwag | #3 | 0 | 21 / 22 / 34 |
+| Washer | Poliwhirl | #4 | 1 | 18 / 19 / 35 |
+
+Both sensors are read through their hardware FIFO at 250 Hz. Every window
+(`samplePeriodMs`, 1 s by default) becomes one sample: per-axis mean (with
+gravity), RMS and peak of the accelerometer and the gyroscope, the vibration (RMS
+of |acceleration|), the dominant frequency and its amplitude (Hann-windowed DFT
+over the first 256 readings), the RMS of |acceleration| in four bands (0–10,
+10–30, 30–60 and 60–125 Hz), the die temperature and the number of readings.
+Samples are queued for 15 minutes and published every `publishPeriodMs` (1 s by
+default), like Pikachu.
+
+Each window is also one step of the machine's on/off detection (`machine`, also
+in the status, and `level` in the sample). The level is a moving RMS of the
+vibration (`detection.averageSeconds`); the machine turns On after the level stays
+at or above `onLevel` for `onSeconds`, and Off after it stays below `offLevel` for
+`offSeconds`. The dryer level is its whole vibration. The dryer shakes the washer
+below it (at ~48 Hz, by 0.4–0.5 of its own level) but barely the other way round,
+so the washer level only counts the vibration below 30 Hz, where its drum and
+spin are, minus the dryer's share there: `crossTalk` ‰ of the dryer's own
+vibration below 30 Hz in the same window (published as `crossTalk`). Defaults, from the first
+cycles, all configurable from the hub:
+
+| | onLevel | offLevel | averageSeconds | onSeconds | offSeconds | crossTalk |
+|---|---|---|---|---|---|---|
+| Poliwag (dryer) | 8 mg | 5 mg | 30 | 60 | 180 | — |
+| Poliwhirl (washer) | 3 mg | 2 mg | 60 | 60 | 1800 | 450 ‰ |
+
+The washer's `offSeconds` outlasts the quiet phases of a wash (filling, heating:
+up to ~17 min). A window whose readings do not look like accel + gyro (gravity
+far from 1 g, a large gyro mean) is discarded and the FIFO resynchronized: an
+interrupted I2C read would otherwise shift every later reading. When a sensor
+does not answer, the log lists the I2C addresses found with the configured pins
+and with SDA/SCL swapped.
 
 ## Sentinel DEX listener
 

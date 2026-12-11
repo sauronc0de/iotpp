@@ -135,6 +135,29 @@ void print_enum(std::string_view label, E value)
             << static_cast<std::uint64_t>(value) << std::dec << ")\n";
 }
 
+// Poliwag/Poliwhirl publication: the fields both samples share.
+template <typename Packet>
+void print_vibration(std::string_view name, const Packet &packet)
+{
+  const auto &sample = packet.data.data;
+  std::cout << name << " instance: " << unsigned(packet.peripheralId) << "\nTimestamp UTC: " << packet.data.timestamp << '\n';
+  print_enum("Machine", sample.machine);
+  std::cout << "Level: " << sample.level / 10.0 << " mg\n";
+  static constexpr const char *axes[] = {"X", "Y", "Z"};
+  for(int i = 0; i < 3; ++i)
+    std::cout << "Accel " << axes[i] << ": mean " << sample.accel[i].mean / 10.0 << " mg, rms "
+              << sample.accel[i].rms / 10.0 << " mg, peak " << sample.accel[i].peak / 10.0 << " mg\n";
+  for(int i = 0; i < 3; ++i)
+    std::cout << "Gyro " << axes[i] << ": mean " << sample.gyro[i].mean / 100.0 << " °/s, rms "
+              << sample.gyro[i].rms / 100.0 << " °/s, peak " << sample.gyro[i].peak / 100.0 << " °/s\n";
+  std::cout << "Vibration: " << sample.vibration / 10.0 << " mg"
+            << "\nDominant: " << sample.dominantFrequency / 10.0 << " Hz, " << sample.dominantAmplitude / 10.0 << " mg"
+            << "\nBands 0-10/10-30/30-60/60-125 Hz: " << sample.bands[0] / 10.0 << " / " << sample.bands[1] / 10.0
+            << " / " << sample.bands[2] / 10.0 << " / " << sample.bands[3] / 10.0 << " mg"
+            << "\nTemperature: " << sample.temperature / 100.0 << " °C"
+            << "\nReadings: " << sample.readings << '\n';
+}
+
 template <typename E>
 void print_flags(std::string_view label, E value)
 {
@@ -273,22 +296,11 @@ void print_data(const dex::Response &response)
     else if(data.size == sizeof(dex::peripheral::AddressedData<dex::Poliwhirl::MonitoringPublication>))
     {
       const auto packet = decode<dex::peripheral::AddressedData<dex::Poliwhirl::MonitoringPublication>>(data);
-      const auto &sample = packet.data.data;
-      std::cout << "Poliwhirl instance: " << unsigned(packet.peripheralId)
-                << "\nTimestamp UTC: " << packet.data.timestamp << '\n';
-      print_enum("Machine", sample.machine);
-      static constexpr const char *axes[] = {"X", "Y", "Z"};
-      for(int i = 0; i < 3; ++i)
-        std::cout << "Accel " << axes[i] << ": mean " << sample.accel[i].mean / 10.0 << " mg, rms "
-                  << sample.accel[i].rms / 10.0 << " mg, peak " << sample.accel[i].peak / 10.0 << " mg\n";
-      for(int i = 0; i < 3; ++i)
-        std::cout << "Gyro " << axes[i] << ": mean " << sample.gyro[i].mean / 100.0 << " °/s, rms "
-                  << sample.gyro[i].rms / 100.0 << " °/s, peak " << sample.gyro[i].peak / 100.0 << " °/s\n";
-      std::cout << "Vibration: " << sample.vibration / 10.0 << " mg"
-                << "\nDominant: " << sample.dominantFrequency / 10.0 << " Hz, " << sample.dominantAmplitude / 10.0 << " mg"
-                << "\nTemperature: " << sample.temperature / 100.0 << " °C"
-                << "\nReadings: " << sample.readings << '\n';
+      print_vibration("Poliwhirl (washer)", packet);
+      std::cout << "Dryer share: " << packet.data.data.crossTalk / 10.0 << " mg\n";
     }
+    else if(data.size == sizeof(dex::peripheral::AddressedData<dex::Poliwag::MonitoringPublication>))
+      print_vibration("Poliwag (dryer)", decode<dex::peripheral::AddressedData<dex::Poliwag::MonitoringPublication>>(data));
     else
       throw std::runtime_error("Unsupported monitoring payload size: " + std::to_string(data.size));
     break;

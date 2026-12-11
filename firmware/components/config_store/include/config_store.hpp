@@ -74,7 +74,8 @@ Result save_config(PeripheralKey key, const T &config)
   const auto result = load_config(key, previous);
   if(result == Result::Ok && std::memcmp(&previous, &config, sizeof(T)) == 0)
     return Result::Ok;
-  if(result != Result::Ok && result != Result::NotFound)
+  // SizeMismatch: a record from an older layout, which the new one replaces.
+  if(result != Result::Ok && result != Result::NotFound && result != Result::SizeMismatch)
     return result;
   return detail::write_blob(key, &config, sizeof(T));
 }

@@ -1,15 +1,16 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include "dex.hpp"
+#include "dex_vibration.hpp"
 #include "mpu6050.hpp"
 
-// Summary of one window of MPU-6050 readings into a Poliwhirl sample.
-namespace poliwhirl
+// Summary of one window of MPU-6050 readings into a Poliwag/Poliwhirl sample.
+namespace laundry
 {
 inline constexpr double AccelUnitsPerLsb = 10000.0 / mpu6050::AccelLsbPerG; // 0.1 mg
 inline constexpr double GyroUnitsPerLsb = 100.0 / mpu6050::GyroLsbPerDps;   // 0.01 °/s
@@ -61,6 +62,9 @@ public:
   // The dominant frequency uses the first SpectrumSize magnitudes of the window
   // (about 1 s at 250 Hz: 1 Hz resolution, up to 125 Hz).
   static constexpr std::size_t SpectrumSize = 256;
+  // Lower edge of each spectrum band (Hz), see dex::vibration::BandCount.
+  static constexpr std::size_t BandCount = dex::vibration::BandCount;
+  static constexpr float BandEdgesHz[BandCount] = {0, 10, 30, 60};
   static constexpr double GravityTolerance = 0.3; // g
   static constexpr double MaxGyroBiasDps = 40;
 
@@ -102,10 +106,21 @@ public:
     return gravity > 1 - GravityTolerance && gravity < 1 + GravityTolerance;
   }
 
-  dex::Poliwhirl::Sample summarize(double sampleRateHz, double temperatureC) const
+  // RMS of |acceleration| around its mean, in mg.
+  double vibration_mg() const { return magnitude_.deviation() * 1000.0 / mpu6050::AccelLsbPerG; }
+
+  // Frequency content of |acceleration| over the first SpectrumSize readings:
+  // the strongest non-DC component and the RMS within each band (mg).
+  struct Spectrum
   {
-    dex::Poliwhirl::Sample s{};
-    s.machine = dex::Poliwhirl::Machine::Unknown;
+    double frequency = 0, amplitude = 0; // Hz, mg (peak amplitude of that sinusoid)
+    std::array<double, BandCount> bands{};
+  };
+
+  // Fills the summary fields shared by the Poliwag and Poliwhirl samples.
+  template <typename Sample>
+  void summarize(Sample &s, const Spectrum &spectrum, double temperatureC) const
+  {
     for(int axis = 0; axis < 3; ++axis)
     {
       s.accel[axis] = {saturate<std::int16_t>(accel_[axis].mean() * AccelUnitsPerLsb),
@@ -116,38 +131,38 @@ public:
                       saturate<std::uint16_t>(gyro_[axis].half_range() * GyroUnitsPerLsb)};
     }
     s.vibration = saturate<std::uint16_t>(magnitude_.deviation() * AccelUnitsPerLsb);
-    double frequency = 0, amplitude = 0;
-    dominant(sampleRateHz, frequency, amplitude);
-    s.dominantFrequency = saturate<std::uint16_t>(frequency * 10);
-    s.dominantAmplitude = saturate<std::uint16_t>(amplitude * AccelUnitsPerLsb);
+    s.dominantFrequency = saturate<std::uint16_t>(spectrum.frequency * 10);
+    s.dominantAmplitude = saturate<std::uint16_t>(spectrum.amplitude * 10);
+    for(std::size_t band = 0; band < BandCount; ++band)
+      s.bands[band] = saturate<std::uint16_t>(spectrum.bands[band] * 10);
     s.temperature = saturate<std::int16_t>(temperatureC * 100);
     s.readings = saturate<std::uint16_t>(count_);
-    return s;
   }
 
-private:
-  // Strongest non-DC component of the magnitude (Hann-windowed DFT), O(N²) on
-  // 256 points. Single precision only: the ESP32 FPU has no double, and a slow
-  // window close would let the sensor FIFO overflow.
-  void dominant(double sampleRateHz, double &frequency, double &amplitude) const
+  // Hann-windowed DFT, O(N²) on 256 points. Single precision only: the ESP32
+  // FPU has no double, and a slow window close would let the sensor FIFO overflow.
+  Spectrum analyze(double sampleRateHz) const
   {
+    Spectrum result;
     const std::size_t n = spectrumCount_;
     if(n < 16)
-      return;
+      return result;
     float mean = 0;
     for(std::size_t i = 0; i < n; ++i)
       mean += spectrum_[i];
     mean /= n;
     float weighted[SpectrumSize];
-    float gain = 0;
+    float gain = 0, energy = 0;
     for(std::size_t i = 0; i < n; ++i)
     {
       const float w = 0.5f * (1 - std::cos(2 * float(M_PI) * i / (n - 1)));
       weighted[i] = (spectrum_[i] - mean) * w;
       gain += w;
+      energy += w * w;
     }
     float best = 0;
     std::size_t bestBin = 0;
+    float bandPower[BandCount]{};
     for(std::size_t k = 1; k < n / 2; ++k)
     {
       const float step = 2 * float(M_PI) * k / n, cs = std::cos(step), sn = std::sin(step);
@@ -163,16 +178,29 @@ private:
       const float power = re * re + im * im;
       if(power > best)
         best = power, bestBin = k;
+      const float frequency = k * float(sampleRateHz) / n;
+      std::size_t band = 0;
+      while(band + 1 < BandCount && frequency >= BandEdgesHz[band + 1])
+        ++band;
+      bandPower[band] += power;
     }
-    if(bestBin == 0)
-      return;
-    frequency = bestBin * sampleRateHz / n;
-    amplitude = 2 * std::sqrt(best) / gain; // Peak amplitude of that sinusoid.
+    constexpr double Mg = 1000.0 / mpu6050::AccelLsbPerG;
+    if(bestBin != 0)
+    {
+      result.frequency = bestBin * sampleRateHz / n;
+      result.amplitude = 2 * std::sqrt(best) / gain * Mg;
+    }
+    // Parseval: the variance of a stationary signal is 2·Σ|X_k|² / (N·Σw²)
+    // over the positive frequencies.
+    for(std::size_t band = 0; band < BandCount; ++band)
+      result.bands[band] = std::sqrt(2 * bandPower[band] / (n * energy)) * Mg;
+    return result;
   }
 
+private:
   Channel accel_[3], gyro_[3], magnitude_;
   float spectrum_[SpectrumSize]{};
   std::size_t spectrumCount_ = 0;
   std::uint32_t count_ = 0;
 };
-} // namespace poliwhirl
+} // namespace laundry

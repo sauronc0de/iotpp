@@ -3,29 +3,34 @@
 #include "config_store.hpp"
 #include "dex_server.hpp"
 
-namespace poliwhirl
+// DEX configuration of one vibration peripheral instance (P: Poliwag or
+// Poliwhirl traits), persisted per type and instance.
+namespace laundry
 {
+template <typename P>
 class Control
 {
 public:
+  using Config = typename P::Config;
+
   Control(std::uint8_t peripheralId, std::uint32_t sampleMs, std::uint32_t publishMs) : peripheralId_(peripheralId)
   {
     config_.monitoring.samplePeriodMs = sampleMs;
     config_.monitoring.publishPeriodMs = publishMs;
   }
 
-  const dex::Poliwhirl::ConfigData &config() const { return config_; }
+  const Config &config() const { return config_; }
   std::uint32_t revision() const { return revision_; }
 
-  static bool valid(const dex::Poliwhirl::ConfigData &config)
-  {
-    return dex::Poliwhirl::valid_config(config); // Same rule the hub enforces.
-  }
+  static bool valid(const Config &config) { return P::valid(config); } // Same rule the hub enforces.
 
   config_store::Result restore()
   {
     auto candidate = config_;
-    const auto result = config_store::load_config({dex::Poliwhirl::Type, peripheralId_}, candidate);
+    const auto result = config_store::load_config({P::type, peripheralId_}, candidate);
+    // A record from an older layout of this configuration: start from the defaults.
+    if(result == config_store::Result::SizeMismatch)
+      return config_store::Result::NotFound;
     if(result != config_store::Result::Ok)
       return result;
     if(!valid(candidate))
@@ -45,7 +50,7 @@ public:
       return reply(dex::Error::UnsupportedOperation);
     if(request.data.data == nullptr || request.data.size == 0 || request.data.data[0] != peripheralId_)
       return reply(dex::Error::InvalidParameter);
-    dex::peripheral::AddressedData<dex::Poliwhirl::ConfigData> candidate{peripheralId_, config_};
+    dex::peripheral::AddressedData<Config> candidate{peripheralId_, config_};
     if(request.data.size == 1)
       return reply(dex::Error::None, dex::as_bytes(candidate));
     if(dex::decode_data(request.data, candidate) != dex::Error::None || !valid(candidate.data))
@@ -53,7 +58,7 @@ public:
     const auto encoded = reply(dex::Error::None, dex::as_bytes(candidate));
     if(encoded.error != dex::Error::None)
       return encoded;
-    const auto saved = config_store::save_config({dex::Poliwhirl::Type, peripheralId_}, candidate.data);
+    const auto saved = config_store::save_config({P::type, peripheralId_}, candidate.data);
     if(saved != config_store::Result::Ok)
       return reply(saved == config_store::Result::NotReady ? dex::Error::NotReady : dex::Error::StorageFailed);
     if(std::memcmp(&config_, &candidate.data, sizeof(config_)) != 0)
@@ -66,7 +71,7 @@ public:
 
 private:
   std::uint8_t peripheralId_;
-  dex::Poliwhirl::ConfigData config_{};
+  Config config_{};
   std::uint32_t revision_ = 0;
 };
-} // namespace poliwhirl
+} // namespace laundry
