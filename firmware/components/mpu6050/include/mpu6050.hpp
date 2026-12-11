@@ -39,6 +39,10 @@ public:
   std::uint8_t identity() const { return identity_; } // WHO_AM_I
   void release(); // Frees the bus, e.g. to run scan() on the same controller.
   std::uint32_t overflows() const { return overflows_; }
+  // Drops the FIFO contents to start again at a reading boundary, after an
+  // interrupted read or when the readings no longer look like accel + gyro.
+  esp_err_t resynchronize();
+  std::uint32_t resyncs() const { return resyncs_; }
 
 private:
   esp_err_t write(std::uint8_t reg, std::uint8_t value);
@@ -50,6 +54,7 @@ private:
   std::uint8_t identity_ = 0;
   std::size_t fifoBytes_ = 1024;
   std::uint32_t overflows_ = 0;
+  std::uint32_t resyncs_ = 0;
 };
 // Wiring check: the 7-bit addresses answering on a temporary bus with these
 // pins. The controller must not be in use.

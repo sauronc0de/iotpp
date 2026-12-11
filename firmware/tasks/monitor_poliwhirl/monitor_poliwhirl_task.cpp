@@ -94,11 +94,11 @@ struct Monitor
     if(now < nextDiagnostics)
       return;
     nextDiagnostics = now + 30000000;
-    ESP_LOGI(TAG, "#%u monitoring %s -> %s:%u, window/publish=%u/%u ms; sensor=%s, windows/sent/lost=%u/%u/%u, queued=%u, FIFO overflows=%u, slowest close=%u us, UDP=%s",
+    ESP_LOGI(TAG, "#%u monitoring %s -> %s:%u, window/publish=%u/%u ms; sensor=%s, windows/sent/lost=%u/%u/%u, queued=%u, FIFO overflows/resyncs=%u/%u, slowest close=%u us, UDP=%s",
              unsigned(instance->id), config.monitoring.enabled ? "enabled" : "disabled", CONFIG_MONITOR_HOST, unsigned(CONFIG_POLIWHIRL_PORT),
              unsigned(config.monitoring.samplePeriodMs), unsigned(config.monitoring.publishPeriodMs),
              sensorReady ? "ready" : "not ready", unsigned(accepted), unsigned(sent), unsigned(lostWindows),
-             unsigned(history.size()), unsigned(sensor.overflows()), unsigned(closeUs), collector.ready() ? "ready" : "not ready");
+             unsigned(history.size()), unsigned(sensor.overflows()), unsigned(sensor.resyncs()), unsigned(closeUs), collector.ready() ? "ready" : "not ready");
   }
 
   void configuration(std::int64_t now)
@@ -208,6 +208,14 @@ struct Monitor
       window.add(readings[i]);
     if(now < windowEnd)
       return;
+    if(!window.plausible())
+    {
+      ESP_LOGW(TAG, "#%u MPU-6050 readings out of step; FIFO resynchronized, window discarded", unsigned(instance->id));
+      sensor.resynchronize();
+      ++lostWindows;
+      restart_window(now);
+      return;
+    }
     const auto utc = utc::get();
     if(config.monitoring.enabled && storage != nullptr && window.count() != 0 && utc != 0)
     {

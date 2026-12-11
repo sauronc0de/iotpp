@@ -45,6 +45,12 @@ esp_err_t Sensor::reset_fifo()
   return error;
 }
 
+esp_err_t Sensor::resynchronize()
+{
+  ++resyncs_;
+  return reset_fifo();
+}
+
 esp_err_t Sensor::initialize(const Config &config)
 {
   if(config.rateHz == 0 || config.rateHz > 1000 || 1000 % config.rateHz != 0)
@@ -175,7 +181,12 @@ esp_err_t Sensor::read(Reading *readings, std::size_t capacity, std::size_t &cou
   {
     const auto burst = std::min(available, BurstReadings);
     if((error = read_registers(FifoRw, buffer, burst * ReadingBytes)) != ESP_OK)
+    {
+      // The sensor may have popped part of the burst: the FIFO no longer starts
+      // at a reading boundary and every later reading would mix accel and gyro.
+      resynchronize();
       return error;
+    }
     for(std::size_t i = 0; i < burst; ++i)
     {
       const auto *p = buffer + i * ReadingBytes;

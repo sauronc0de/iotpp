@@ -61,6 +61,8 @@ public:
   // The dominant frequency uses the first SpectrumSize magnitudes of the window
   // (about 1 s at 250 Hz: 1 Hz resolution, up to 125 Hz).
   static constexpr std::size_t SpectrumSize = 256;
+  static constexpr double GravityTolerance = 0.3; // g
+  static constexpr double MaxGyroBiasDps = 40;
 
   void reset() { *this = Window{}; }
 
@@ -80,6 +82,25 @@ public:
   }
 
   std::uint32_t count() const { return count_; }
+
+  // Whether the readings look like accel + gyro of a sensor at rest on average:
+  // gravity in the accelerometer, only a small bias in the gyroscope. A FIFO
+  // read that lost bytes shifts every later reading, so that gyro data lands in
+  // the accel fields (about 0 g) or accel data in the gyro ones (large means).
+  bool plausible() const
+  {
+    if(count_ == 0)
+      return true;
+    double gravity = 0;
+    for(int axis = 0; axis < 3; ++axis)
+    {
+      gravity += accel_[axis].mean() * accel_[axis].mean();
+      if(std::abs(gyro_[axis].mean()) > MaxGyroBiasDps * mpu6050::GyroLsbPerDps)
+        return false;
+    }
+    gravity = std::sqrt(gravity) / mpu6050::AccelLsbPerG;
+    return gravity > 1 - GravityTolerance && gravity < 1 + GravityTolerance;
+  }
 
   dex::Poliwhirl::Sample summarize(double sampleRateHz, double temperatureC) const
   {
