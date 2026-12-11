@@ -70,10 +70,27 @@ function(iotpp_require_hub_deps)
         URL https://registry.npmjs.org/uplot/-/uplot-1.6.31.tgz
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         SOURCE_SUBDIR do-not-configure)
-    FetchContent_MakeAvailable(web_htm web_uplot)
+    # Web fonts of the UI (Orbitron titles, Rajdhani text), Latin subset.
+    FetchContent_Declare(web_font_orbitron
+        URL https://registry.npmjs.org/@fontsource/orbitron/-/orbitron-5.3.1.tgz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR do-not-configure)
+    FetchContent_Declare(web_font_rajdhani
+        URL https://registry.npmjs.org/@fontsource/rajdhani/-/rajdhani-5.3.1.tgz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR do-not-configure)
+    FetchContent_MakeAvailable(web_htm web_uplot web_font_orbitron web_font_rajdhani)
+    set(fonts)
+    foreach(weight 500 700)
+        list(APPEND fonts "vendor/fonts/orbitron-${weight}.woff2=${web_font_orbitron_SOURCE_DIR}/files/orbitron-latin-${weight}-normal.woff2")
+    endforeach()
+    foreach(weight 500 600 700)
+        list(APPEND fonts "vendor/fonts/rajdhani-${weight}.woff2=${web_font_rajdhani_SOURCE_DIR}/files/rajdhani-latin-${weight}-normal.woff2")
+    endforeach()
     set(IOTPP_WEB_VENDOR_FILES
         "vendor/preact.js=${web_htm_SOURCE_DIR}/preact/standalone.module.js"
         "vendor/uPlot.js=${web_uplot_SOURCE_DIR}/dist/uPlot.esm.js"
         "vendor/uPlot.css=${web_uplot_SOURCE_DIR}/dist/uPlot.min.css"
+        ${fonts}
         PARENT_SCOPE)
 endfunction()

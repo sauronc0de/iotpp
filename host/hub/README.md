@@ -158,6 +158,14 @@ also returns it as `mac` (`a0:dd:6c:79:1b:00`) next to the current `host`.
 
 Databases keyed by IP migrate by themselves the first time each device answers.
 
+## Look
+
+`web/css/app.css`: a dark neon console (black-to-deep-blue page, a thin glowing
+menu, chamfered panels edged cyan-to-orange, Orbitron titles over Rajdhani text)
+and a light theme with the same shapes. The fonts come from the `@fontsource` npm
+packages at build time, like Preact and uPlot, and are compiled into the binary
+(`/vendor/fonts/`), so the UI needs no Internet access.
+
 ## Device and peripheral pictures
 
 A device whose name has a picture in `assets/img/<name>.png` shows it, small,
