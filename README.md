@@ -134,7 +134,7 @@ in the status, and `level` in the sample). The level is a moving RMS of the
 vibration (`detection.averageSeconds`); the machine turns On after the level stays
 at or above `onLevel` for `onSeconds`, and Off after it stays below `offLevel` for
 `offSeconds`. The dryer level is its whole vibration. The dryer shakes the washer
-below it (at ~48 Hz, by 0.4–0.5 of its own level) but barely the other way round,
+below it (at ~48 Hz, by 0.4–0.5 of its own level; below 30 Hz by ~0.2) but barely the other way round,
 so the washer level only counts the vibration below 30 Hz, where its drum and
 spin are, minus the dryer's share there: `crossTalk` ‰ of the dryer's own
 vibration below 30 Hz in the same window (published as `crossTalk`). Defaults, from the first
@@ -143,7 +143,7 @@ cycles, all configurable from the hub:
 | | onLevel | offLevel | averageSeconds | onSeconds | offSeconds | crossTalk |
 |---|---|---|---|---|---|---|
 | Poliwag (dryer) | 8 mg | 5 mg | 30 | 60 | 180 | — |
-| Poliwhirl (washer) | 3 mg | 2 mg | 60 | 60 | 1800 | 450 ‰ |
+| Poliwhirl (washer) | 3 mg | 2 mg | 60 | 60 | 1800 | 200 ‰ |
 
 The washer's `offSeconds` outlasts the quiet phases of a wash (filling, heating:
 up to ~17 min). A window whose readings do not look like accel + gyro (gravity

@@ -37,7 +37,7 @@ using MonitoringPublication = dex::MonitoringPublication<Sample>;
 struct ConfigData : dex::peripheral::ConfigData
 {
   vibration::Detection detection{30, 20, 60, 60, 1800};
-  std::uint16_t crossTalk = 450; // ‰ of the dryer's vibration below 30 Hz that reaches the washer sensor
+  std::uint16_t crossTalk = 200; // ‰ of the dryer's vibration below 30 Hz that reaches the washer sensor
 };
 using vibration::MaxPublishPeriodMs;
 using vibration::MaxSamplePeriodMs;

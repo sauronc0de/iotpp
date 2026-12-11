@@ -101,7 +101,7 @@ struct Monitor
   mpu6050::Reading readings[64];
   std::int64_t windowStart = 0, windowEnd = 0;
   std::uint32_t inFlight = 0, sensorErrors = 0;
-  bool sendPending = false, draining = false, wiringChecked = false;
+  bool sendPending = false, draining = false, wiringChecked = false, historyReduced = false;
   std::int64_t nextNetwork = 0, nextPublish = 0, nextSend = 0, nextAllocation = 0, nextSensor = 0, nextDiagnostics = 0;
   std::uint32_t accepted = 0, sent = 0, lostWindows = 0, closeUs = 0; // closeUs: slowest window close
 
@@ -142,6 +142,7 @@ struct Monitor
     {
       restart_window(now);
       nextAllocation = 0;
+      historyReduced = false;
     }
     nextPublish = now + config.monitoring.publishPeriodMs * 1000LL;
     draining = false;
@@ -159,32 +160,44 @@ struct Monitor
   void allocate_history(std::int64_t now)
   {
     const auto slots = History::capacity(config.monitoring.samplePeriodMs);
-    if((storage != nullptr && historySlots >= slots) || !config.monitoring.enabled || now < nextAllocation)
+    if((storage != nullptr && (historySlots >= slots || historyReduced)) || !config.monitoring.enabled || now < nextAllocation)
       return;
-    const auto bytes = History::required_bytes(config.monitoring.samplePeriodMs);
-    void *replacement = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    // Keep headroom for Wi-Fi/lwIP; do not consume their last RAM block.
-    if(replacement == nullptr && heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > bytes + 32768)
-      replacement = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    constexpr std::size_t Headroom = 32768; // Wi-Fi/lwIP keep their last RAM.
+    constexpr std::size_t MinSlots = 120;   // Shorter queues only shorten what survives a receiver outage.
+    const auto entry = History::required_bytes(config.monitoring.samplePeriodMs) / slots;
+    auto granted = slots;
+    void *replacement = heap_caps_malloc(granted * entry, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if(replacement == nullptr)
     {
-      ESP_LOGE(TAG, "%s #%u 15-minute FIFO needs %u bytes; internal free/largest block: %u/%u bytes",
-               P::name, unsigned(instance->id), unsigned(bytes), unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+      // Without PSRAM both sensors' 15-minute queues may not fit: take what is left.
+      const auto free = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      const auto total = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      const auto usable = total > Headroom ? std::min(free, total - Headroom) : 0;
+      granted = std::min(slots, usable / entry);
+      if(granted >= MinSlots && (storage == nullptr || granted > historySlots))
+        replacement = heap_caps_malloc(granted * entry, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if(replacement == nullptr)
+    {
+      ESP_LOGE(TAG, "%s #%u queue needs %u bytes; internal free/largest block: %u/%u bytes", P::name,
+               unsigned(instance->id), unsigned(slots * entry), unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
       nextAllocation = now + 30000000;
       return;
     }
     if(storage == nullptr)
-      history.initialize(replacement, slots);
+      history.initialize(replacement, granted);
     else
     {
-      history.relocate(replacement, slots); // Growing only; preserves every entry.
+      history.relocate(replacement, granted); // Growing only; preserves every entry.
       heap_caps_free(storage);
     }
     storage = replacement;
-    historySlots = slots;
+    historySlots = granted;
+    historyReduced = granted < slots;
     nextPublish = now + config.monitoring.publishPeriodMs * 1000LL;
-    ESP_LOGI(TAG, "%s #%u 15-minute FIFO: %u slots, %u bytes", P::name, unsigned(instance->id), unsigned(slots), unsigned(bytes));
+    ESP_LOGI(TAG, "%s #%u queue: %u of %u slots (%u s), %u bytes", P::name, unsigned(instance->id), unsigned(granted),
+             unsigned(slots), unsigned(granted * config.monitoring.samplePeriodMs / 1000), unsigned(granted * entry));
   }
 
   void acquisition(std::int64_t now)
