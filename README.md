@@ -123,7 +123,10 @@ the number of readings. Samples are queued for 15 minutes and published every
 `machine` (None, Washer, Dryer, Both) is `Unknown` for now: this detailed mode
 collects data to choose the detection algorithm. Wiring: VCC to 3V3, GND, SDA and
 SCL to the pins in **Poliwhirl washer/dryer monitoring** (21/22 by default), INT to
-GPIO34 (reserved for wake-on-motion). When the sensor does not answer, the log lists
+GPIO34 (reserved for wake-on-motion). A second sensor (`CONFIG_POLIWHIRL_SECOND`,
+on in the `laundry` profile) is another Poliwhirl instance (#4) on its own I2C
+controller (bus 1: SDA 18, SCL 19, INT 35), with its own configuration and status:
+one sensor per machine. When the sensor does not answer, the log lists
 the I2C addresses found with the configured pins and with SDA/SCL swapped.
 
 ## Sentinel DEX listener

@@ -1,2 +1,4 @@
 # Laundry: washer/dryer detection from MPU-6050 vibration (Poliwhirl).
 CONFIG_TASK_MONITOR_POLIWHIRL=y
+# One sensor per machine: the second MPU-6050 on I2C controller 1 (SDA 18, SCL 19).
+CONFIG_POLIWHIRL_SECOND=y

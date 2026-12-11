@@ -50,3 +50,47 @@ menu "Poliwhirl washer/dryer monitoring (MPU-6050)"
         default 4444
 
 endmenu
+
+menu "Poliwhirl second sensor (separate I2C bus)"
+
+    config POLIWHIRL_SECOND
+        bool "Second MPU-6050 on its own I2C bus"
+        default n
+        help
+            A second Poliwhirl peripheral instance, e.g. one sensor per machine.
+            It runs exactly like the first one, with its own pins, I2C
+            controller, peripheral ID, configuration and status. Separate buses
+            keep a fault on one cable from stopping the other sensor and allow
+            the same I2C address on both.
+
+    config POLIWHIRL_SECOND_SDA_GPIO
+        int "I2C SDA GPIO"
+        depends on POLIWHIRL_SECOND
+        range 0 33
+        default 18
+
+    config POLIWHIRL_SECOND_SCL_GPIO
+        int "I2C SCL GPIO"
+        depends on POLIWHIRL_SECOND
+        range 0 33
+        default 19
+
+    config POLIWHIRL_SECOND_I2C_PORT
+        int "I2C controller (must differ from the first sensor's)"
+        depends on POLIWHIRL_SECOND
+        range 0 1
+        default 1
+
+    config POLIWHIRL_SECOND_ADDRESS
+        hex "MPU-6050 7-bit I2C address"
+        depends on POLIWHIRL_SECOND
+        range 0x68 0x69
+        default 0x68
+
+    config POLIWHIRL_SECOND_PERIPHERAL_ID
+        int "Peripheral instance ID"
+        depends on POLIWHIRL_SECOND
+        range 0 255
+        default 4
+
+endmenu
