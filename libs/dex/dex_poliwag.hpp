@@ -33,7 +33,7 @@ using MonitoringPublication = dex::MonitoringPublication<Sample>;
 
 struct ConfigData : dex::peripheral::ConfigData
 {
-  vibration::Detection detection{80, 50, 30, 60, 180};
+  vibration::Detection detection{80, 50, 5, 60, 120};
 };
 using vibration::MaxPublishPeriodMs;
 using vibration::MaxSamplePeriodMs;

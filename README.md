@@ -142,13 +142,18 @@ cycles, all configurable from the hub:
 
 | | onLevel | offLevel | averageSeconds | onSeconds | offSeconds | crossTalk |
 |---|---|---|---|---|---|---|
-| Poliwag (dryer) | 8 mg | 5 mg | 30 | 60 | 180 | — |
+| Poliwag (dryer) | 8 mg | 5 mg | 5 | 60 | 120 | — |
 | Poliwhirl (washer) | 3 mg | 2 mg | 60 | 60 | 1800 | 200 ‰ |
 
 The washer's `offSeconds` outlasts the quiet phases of a wash (filling, heating:
-up to ~17 min). A window whose readings do not look like accel + gyro (gravity
-far from 1 g, a large gyro mean) is discarded and the FIFO resynchronized: an
-interrupted I2C read would otherwise shift every later reading. When a sensor
+up to ~17 min). The dryer's short `averageSeconds` keeps its anti-crease phase
+Off: after drying it turns the drum for ~11 s every 4 min until the door opens,
+too short to reach `onSeconds`; while drying it pauses at most ~4 s. A window
+whose readings do not look like accel + gyro (gravity far from 1 g, a gyro mean
+over 20 °/s or any gyro reading over 100 °/s, a mean acceleration more than
+100 mg from the one usually seen for this mounting) is discarded and the FIFO
+resynchronized: an interrupted I2C read would otherwise shift every later
+reading, and a single such window is enough to turn a machine On. When a sensor
 does not answer, the log lists the I2C addresses found with the configured pins
 and with SDA/SCL swapped.
 

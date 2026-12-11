@@ -104,6 +104,13 @@ struct Monitor
   bool sendPending = false, draining = false, wiringChecked = false, historyReduced = false;
   std::int64_t nextNetwork = 0, nextPublish = 0, nextSend = 0, nextAllocation = 0, nextSensor = 0, nextDiagnostics = 0;
   std::uint32_t accepted = 0, sent = 0, lostWindows = 0, closeUs = 0; // closeUs: slowest window close
+  // Usual mean acceleration (LSB): where gravity sits for this mounting. Many
+  // windows refused in a row mean the sensor was moved: it is learnt again.
+  std::array<double, 3> gravity{};
+  bool gravityKnown = false;
+  std::uint32_t refusedInRow = 0;
+  static constexpr std::uint32_t RelearnAfterRefused = 60;
+  static constexpr double GravityFollow = 0.01; // per window
 
   void restart_window(std::int64_t now)
   {
@@ -246,14 +253,20 @@ struct Monitor
       window.add(readings[i]);
     if(now < windowEnd)
       return;
-    if(!window.plausible())
+    if(!window.plausible(gravityKnown ? &gravity : nullptr))
     {
       ESP_LOGW(TAG, "%s #%u MPU-6050 readings out of step; FIFO resynchronized, window discarded", P::name, unsigned(instance->id));
       sensor.resynchronize();
       ++lostWindows;
+      if(++refusedInRow >= RelearnAfterRefused)
+        gravityKnown = false;
       restart_window(now);
       return;
     }
+    refusedInRow = 0;
+    for(int axis = 0; axis < 3; ++axis)
+      gravity[axis] = gravityKnown ? gravity[axis] + (window.accel_mean(axis) - gravity[axis]) * GravityFollow : window.accel_mean(axis);
+    gravityKnown = true;
     const double seconds = (now - windowStart) / 1e6;
     // The rate the sensor really delivered, which the spectrum is based on.
     const double rate = seconds > 0 && window.count() != 0 ? window.count() / seconds : dex::vibration::SensorRateHz;

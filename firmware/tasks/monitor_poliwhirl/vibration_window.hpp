@@ -66,7 +66,11 @@ public:
   static constexpr std::size_t BandCount = dex::vibration::BandCount;
   static constexpr float BandEdgesHz[BandCount] = {0, 10, 30, 60};
   static constexpr double GravityTolerance = 0.3; // g
-  static constexpr double MaxGyroBiasDps = 40;
+  static constexpr double MaxGyroBiasDps = 20;
+  // A cabinet does not turn this fast: a reading this large is accel data in a gyro field.
+  static constexpr double MaxGyroDps = 100;
+  // How far the mean acceleration may move from where the sensor usually sees gravity.
+  static constexpr double MaxGravityShiftMg = 100;
 
   void reset() { *this = Window{}; }
 
@@ -76,6 +80,7 @@ public:
     {
       accel_[axis].add(r.accel[axis]);
       gyro_[axis].add(r.gyro[axis]);
+      maxGyro_ = std::max(maxGyro_, std::abs(int(r.gyro[axis])));
     }
     const double magnitude = std::sqrt(double(r.accel[0]) * r.accel[0] + double(r.accel[1]) * r.accel[1] +
                                        double(r.accel[2]) * r.accel[2]);
@@ -91,10 +96,23 @@ public:
   // gravity in the accelerometer, only a small bias in the gyroscope. A FIFO
   // read that lost bytes shifts every later reading, so that gyro data lands in
   // the accel fields (about 0 g) or accel data in the gyro ones (large means).
-  bool plausible() const
+  // A shift for part of a window, or one that swaps accel axes, can still look
+  // like gravity: so also no single fast gyro reading and, given the usual mean
+  // acceleration of this mounting (`reference`, LSB), a mean close to it.
+  bool plausible(const std::array<double, 3> *reference = nullptr) const
   {
     if(count_ == 0)
       return true;
+    if(maxGyro_ > MaxGyroDps * mpu6050::GyroLsbPerDps)
+      return false;
+    if(reference != nullptr)
+    {
+      double shift = 0;
+      for(int axis = 0; axis < 3; ++axis)
+        shift += (accel_[axis].mean() - (*reference)[axis]) * (accel_[axis].mean() - (*reference)[axis]);
+      if(std::sqrt(shift) * 1000.0 / mpu6050::AccelLsbPerG > MaxGravityShiftMg)
+        return false;
+    }
     double gravity = 0;
     for(int axis = 0; axis < 3; ++axis)
     {
@@ -105,6 +123,8 @@ public:
     gravity = std::sqrt(gravity) / mpu6050::AccelLsbPerG;
     return gravity > 1 - GravityTolerance && gravity < 1 + GravityTolerance;
   }
+
+  double accel_mean(int axis) const { return accel_[axis].mean(); } // LSB
 
   // RMS of |acceleration| around its mean, in mg.
   double vibration_mg() const { return magnitude_.deviation() * 1000.0 / mpu6050::AccelLsbPerG; }
@@ -202,5 +222,6 @@ private:
   float spectrum_[SpectrumSize]{};
   std::size_t spectrumCount_ = 0;
   std::uint32_t count_ = 0;
+  int maxGyro_ = 0; // LSB, largest |gyro| of any axis and reading
 };
 } // namespace laundry
