@@ -4,8 +4,9 @@
 #include "dex_vibration.hpp"
 
 // Poliwag: dryer running or not, from the vibration of an MPU-6050 on the
-// dryer. The washer below barely reaches it (a spin adds a few mg), so the
-// dryer level is its own vibration, averaged. Each window (the monitoring
+// dryer. The dryer shakes it mostly at 60–125 Hz (band 3), which a washer spin
+// below (10–30 Hz, though it sways the stack more than the dryer does) does not
+// reach: the dryer level is that band, averaged. Each window (the monitoring
 // sample period, 1 s by default) is summarized on the device.
 namespace dex::Poliwag
 {
@@ -73,7 +74,7 @@ constexpr auto dex_describe(const Sample *)
                       DEX_FIELD(bands).label("Band").unit("mg").scale(0.1).doc(vibration::BandsDoc),
                       DEX_FIELD(temperature).unit("°C").scale(0.01),
                       DEX_FIELD(readings).doc("Sensor readings in the window"),
-                      DEX_FIELD(level).label("Dryer level").unit("mg").scale(0.1).doc("Averaged vibration"));
+                      DEX_FIELD(level).label("Dryer level").unit("mg").scale(0.1).doc("Averaged 60–125 Hz vibration"));
 }
 
 constexpr auto dex_describe(const ConfigData *)

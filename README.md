@@ -133,27 +133,38 @@ Each window is also one step of the machine's on/off detection (`machine`, also
 in the status, and `level` in the sample). The level is a moving RMS of the
 vibration (`detection.averageSeconds`); the machine turns On after the level stays
 at or above `onLevel` for `onSeconds`, and Off after it stays below `offLevel` for
-`offSeconds`. The dryer level is its whole vibration. The dryer shakes the washer
-below it (at ~48 Hz, by 0.4–0.5 of its own level; below 30 Hz by ~0.2) but barely the other way round,
-so the washer level only counts the vibration below 30 Hz, where its drum and
-spin are, minus the dryer's share there: `crossTalk` ‰ of the dryer's own
-vibration below 30 Hz in the same window (published as `crossTalk`). Defaults, from the first
-cycles, all configurable from the hub:
+`offSeconds`. Each machine shows up in its own band, whichever sensor picks
+it up: the dryer at 60–125 Hz (band 3: ~21 mg on its sensor), a washer spin at
+10–30 Hz (band 1). The washer's wash phases do not show at all, and during a
+spin the dryer stacked on top sways more than the washer (14 mg against 6 mg),
+so:
+
+- the dryer level is its sensor's band 3, which a spin does not reach (≤ 1.7 mg);
+- the washer level is band 1 of both sensors together, minus the dryer's own
+  share there: `crossTalk` ‰ of the dryer sensor's band 3 in its latest window
+  (published as `crossTalk`, in mg).
+
+Defaults, from the first cycles, all configurable from the hub:
 
 | | onLevel | offLevel | averageSeconds | onSeconds | offSeconds | crossTalk |
 |---|---|---|---|---|---|---|
 | Poliwag (dryer) | 8 mg | 5 mg | 5 | 60 | 120 | — |
-| Poliwhirl (washer) | 3 mg | 2 mg | 60 | 60 | 1800 | 200 ‰ |
+| Poliwhirl (washer) | 4 mg | 3 mg | 30 | 60 | 1200 | 400 ‰ |
 
-The washer's `offSeconds` outlasts the quiet phases of a wash (filling, heating:
-up to ~17 min). The dryer's short `averageSeconds` keeps its anti-crease phase
-Off: after drying it turns the drum for ~11 s every 4 min until the door opens,
-too short to reach `onSeconds`; while drying it pauses at most ~4 s. A window
-whose readings do not look like accel + gyro (gravity far from 1 g, a gyro mean
-over 20 °/s or any gyro reading over 100 °/s, a mean acceleration more than
-100 mg from the one usually seen for this mounting) is discarded and the FIFO
-resynchronized: an interrupted I2C read would otherwise shift every later
-reading, and a single such window is enough to turn a machine On. When a sensor
+The washer turns On at its first spin (in the first wash, 35 min after the
+start) and Off 20 min after the last one: its spins came 12–16 min apart. A
+washer sensor placed where the drum's turning shows would let it turn On
+earlier. The dryer's short `averageSeconds` keeps its anti-crease phase Off:
+after drying it turns the drum for ~11 s every 4 min until the door opens, too
+short to reach `onSeconds`; while drying it pauses at most ~4 s.
+
+A single reading more than 500 mg away from where gravity usually is for the
+mounting is left out of its window: a corrupt reading, not vibration. A window
+with more than 10 % of such readings, or whose readings do not look like accel +
+gyro (gravity far from 1 g, a gyro mean over 20 °/s or any gyro reading over
+100 °/s, a mean acceleration more than 100 mg from the usual one), is discarded
+and the FIFO resynchronized: an interrupted I2C read would otherwise shift every
+later reading. One such reading or window is enough to turn a machine On. When a sensor
 does not answer, the log lists the I2C addresses found with the configured pins
 and with SDA/SCL swapped.
 

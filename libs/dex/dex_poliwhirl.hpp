@@ -4,11 +4,14 @@
 #include "dex_vibration.hpp"
 
 // Poliwhirl: washer running or not, from the vibration of an MPU-6050 on the
-// washer. Only the vibration below 30 Hz (bands 0 and 1) counts: the drum and the
-// spin stay there, while the dryer standing on top shakes the washer mostly at
-// ~48 Hz. The dryer's share below 30 Hz is discounted too (crossTalk × the
-// dryer's own vibration below 30 Hz, measured by the Poliwag on the same board). Each window (the monitoring sample period,
-// 1 s by default) is summarized on the device, with the detection inputs.
+// washer. What the washer shows is its spins, at 10–30 Hz (band 1); its wash
+// phases barely shake the cabinet. The dryer stacked on top sways more than the
+// washer during a spin, so both sensors count: the washer level is the band-1
+// vibration of the washer sensor and of the dryer sensor (the Poliwag on the
+// same board) together, minus the dryer's own share there, estimated as
+// crossTalk × the dryer sensor's 60–125 Hz vibration (band 3), which a spin
+// does not reach. Each window (the monitoring sample period, 1 s by default) is
+// summarized on the device, with the detection inputs.
 namespace dex::Poliwhirl
 {
 inline constexpr std::uint8_t Type = 61;
@@ -28,7 +31,7 @@ struct Sample
   std::array<std::uint16_t, vibration::BandCount> bands; // 0.1 mg: RMS of |acceleration| per band
   std::int16_t temperature;        // 0.01 °C, MPU-6050 die temperature
   std::uint16_t readings;          // Sensor readings in the window (rate check)
-  std::uint16_t crossTalk;         // 0.1 mg: the dryer's expected share below 30 Hz
+  std::uint16_t crossTalk;         // 0.1 mg: the dryer's expected share at 10–30 Hz
   std::uint16_t level;             // 0.1 mg: averaged washer level below 30 Hz, without the dryer's share
 };
 
@@ -36,8 +39,8 @@ using MonitoringPublication = dex::MonitoringPublication<Sample>;
 
 struct ConfigData : dex::peripheral::ConfigData
 {
-  vibration::Detection detection{30, 20, 60, 60, 1800};
-  std::uint16_t crossTalk = 200; // ‰ of the dryer's vibration below 30 Hz that reaches the washer sensor
+  vibration::Detection detection{40, 30, 30, 60, 1200};
+  std::uint16_t crossTalk = 400; // ‰ of the dryer sensor's 60–125 Hz vibration: the dryer's own 10–30 Hz on both sensors
 };
 using vibration::MaxPublishPeriodMs;
 using vibration::MaxSamplePeriodMs;
@@ -79,8 +82,8 @@ constexpr auto dex_describe(const Sample *)
                       DEX_FIELD(bands).label("Band").unit("mg").scale(0.1).doc(vibration::BandsDoc),
                       DEX_FIELD(temperature).unit("°C").scale(0.01),
                       DEX_FIELD(readings).doc("Sensor readings in the window"),
-                      DEX_FIELD(crossTalk).label("Dryer share").unit("mg").scale(0.1).doc("Vibration below 30 Hz expected from the dryer"),
-                      DEX_FIELD(level).label("Washer level").unit("mg").scale(0.1).doc("Averaged vibration below 30 Hz without the dryer's share"));
+                      DEX_FIELD(crossTalk).label("Dryer share").unit("mg").scale(0.1).doc("Vibration at 10–30 Hz expected from the dryer"),
+                      DEX_FIELD(level).label("Washer level").unit("mg").scale(0.1).doc("Averaged 10–30 Hz vibration of both sensors without the dryer's share"));
 }
 
 constexpr auto dex_describe(const ConfigData *)
@@ -93,7 +96,7 @@ constexpr auto dex_describe(const ConfigData *)
                           .describe("Not shorter than the sample period"),
                       DEX_FIELD(detection),
                       DEX_FIELD(crossTalk).label("Dryer cross-talk").unit("‰").range(0, MaxCrossTalk)
-                          .doc("Share of the dryer's vibration below 30 Hz seen by the washer sensor"));
+                          .doc("The dryer's own 10–30 Hz on both sensors, per unit of its 60–125 Hz"));
 }
 
 constexpr auto dex_describe(const StatusData *)

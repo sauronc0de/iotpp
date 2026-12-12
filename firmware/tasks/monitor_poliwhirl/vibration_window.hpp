@@ -71,19 +71,43 @@ public:
   static constexpr double MaxGyroDps = 100;
   // How far the mean acceleration may move from where the sensor usually sees gravity.
   static constexpr double MaxGravityShiftMg = 100;
+  // A single reading this far from gravity is not vibration (these machines stay
+  // well under 100 mg) but a corrupt reading: it is left out of the window.
+  static constexpr double MaxReadingShiftMg = 500;
+  // More readings left out than this share of the window: they are out of step.
+  static constexpr double MaxOutlierShare = 0.1;
 
   void reset() { *this = Window{}; }
+
+  // Where gravity usually is for this mounting (LSB), to leave out corrupt readings.
+  void set_reference(const std::array<double, 3> &gravity)
+  {
+    reference_ = gravity;
+    hasReference_ = true;
+  }
 
   void add(const mpu6050::Reading &r)
   {
     for(int axis = 0; axis < 3; ++axis)
+      maxGyro_ = std::max(maxGyro_, std::abs(int(r.gyro[axis])));
+    const double magnitude = std::sqrt(double(r.accel[0]) * r.accel[0] + double(r.accel[1]) * r.accel[1] +
+                                       double(r.accel[2]) * r.accel[2]);
+    double shift = 0;
+    if(hasReference_)
+      for(int axis = 0; axis < 3; ++axis)
+        shift += (r.accel[axis] - reference_[axis]) * (r.accel[axis] - reference_[axis]);
+    else
+      shift = (magnitude - mpu6050::AccelLsbPerG) * (magnitude - mpu6050::AccelLsbPerG);
+    if(std::sqrt(shift) * 1000.0 / mpu6050::AccelLsbPerG > MaxReadingShiftMg)
+    {
+      ++outliers_;
+      return;
+    }
+    for(int axis = 0; axis < 3; ++axis)
     {
       accel_[axis].add(r.accel[axis]);
       gyro_[axis].add(r.gyro[axis]);
-      maxGyro_ = std::max(maxGyro_, std::abs(int(r.gyro[axis])));
     }
-    const double magnitude = std::sqrt(double(r.accel[0]) * r.accel[0] + double(r.accel[1]) * r.accel[1] +
-                                       double(r.accel[2]) * r.accel[2]);
     magnitude_.add(magnitude);
     if(spectrumCount_ < SpectrumSize)
       spectrum_[spectrumCount_++] = static_cast<float>(magnitude);
@@ -101,6 +125,8 @@ public:
   // acceleration of this mounting (`reference`, LSB), a mean close to it.
   bool plausible(const std::array<double, 3> *reference = nullptr) const
   {
+    if(outliers_ > MaxOutlierShare * (count_ + outliers_))
+      return false;
     if(count_ == 0)
       return true;
     if(maxGyro_ > MaxGyroDps * mpu6050::GyroLsbPerDps)
@@ -223,5 +249,8 @@ private:
   std::size_t spectrumCount_ = 0;
   std::uint32_t count_ = 0;
   int maxGyro_ = 0; // LSB, largest |gyro| of any axis and reading
+  std::uint32_t outliers_ = 0; // Readings left out, see MaxReadingShiftMg
+  std::array<double, 3> reference_{};
+  bool hasReference_ = false;
 };
 } // namespace laundry

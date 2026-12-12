@@ -33,7 +33,7 @@ namespace
 constexpr char TAG[] = "laundry";
 constexpr std::int64_t RetryUs = 5000000;
 constexpr std::int64_t ReplayGapUs = 20000; // Bounded replay: at most 50 packets/s.
-constexpr std::int64_t ShareMaxAgeUs = 5000000; // Dryer share older than this is not used.
+constexpr std::int64_t ShareMaxAgeUs = 5000000; // A dryer sensor window older than this is not used.
 constexpr TickType_t LoopTicks = pdMS_TO_TICKS(20); // FIFO holds ~340 ms at 250 Hz.
 constexpr auto MonitoringCommand = dex::CommandId::PeripheralMonitoring;
 using Dryer = dex::Poliwag::Peripheral;
@@ -65,12 +65,14 @@ static_assert(CONFIG_POLIWAG_PERIPHERAL_ID != CONFIG_POLIWHIRL_PERIPHERAL_ID, "D
 
 SemaphoreHandle_t controlMutex = nullptr; // Guards every instance's Control.
 
-// The dryer's latest window, for the washer's cross-talk. Both monitors run in
-// the same task: no locking needed.
+// The dryer sensor's latest window, for the washer: a spin sways the dryer on
+// top more than the washer itself. Both monitors run in the same task: no
+// locking needed.
 struct DryerShare
 {
   bool valid = false;
-  double lowMg = 0; // RMS below 30 Hz
+  double spinMg = 0;  // RMS at 10–30 Hz (band 1)
+  double dryerMg = 0; // RMS at 60–125 Hz (band 3)
   std::int64_t atUs = 0;
 } dryerShare;
 
@@ -115,6 +117,8 @@ struct Monitor
   void restart_window(std::int64_t now)
   {
     window.reset();
+    if(gravityKnown)
+      window.set_reference(gravity);
     windowStart = now;
     windowEnd = now + config.monitoring.samplePeriodMs * 1000LL;
   }
@@ -285,14 +289,12 @@ struct Monitor
     restart_window(now);
   }
 
-  // Vibration power (mg²) below 30 Hz: bands 0 and 1.
-  static double low_power(const laundry::Window::Spectrum &spectrum)
-  {
-    return spectrum.bands[0] * spectrum.bands[0] + spectrum.bands[1] * spectrum.bands[1];
-  }
+  static constexpr std::size_t SpinBand = 1;  // 10–30 Hz: a washer spin
+  static constexpr std::size_t DryerBand = 3; // 60–125 Hz: the dryer's drum and motor
 
   // One step of the on/off detector per window; fills the detection fields.
-  // Dryer: its whole vibration. Washer: below 30 Hz, minus the dryer's share there.
+  // Dryer: its sensor at 60–125 Hz. Washer: both sensors at 10–30 Hz (the dryer
+  // sensor's latest window, if recent), minus the dryer's own share there.
   void detect(std::int64_t now, const laundry::Window::Spectrum &spectrum)
   {
     sample = Sample{};
@@ -302,16 +304,19 @@ struct Monitor
     if constexpr(IsWasher)
     {
       double share = 0;
+      power = spectrum.bands[SpinBand] * spectrum.bands[SpinBand];
       if(dryerShare.valid && now - dryerShare.atUs < ShareMaxAgeUs)
-        share = config.crossTalk / 1000.0 * dryerShare.lowMg;
-      power = low_power(spectrum) - share * share;
+      {
+        share = config.crossTalk / 1000.0 * dryerShare.dryerMg;
+        power += dryerShare.spinMg * dryerShare.spinMg;
+      }
+      power -= share * share;
       sample.crossTalk = laundry::saturate<std::uint16_t>(share * 10);
     }
     else
     {
-      const double vibration = window.vibration_mg();
-      power = vibration * vibration;
-      dryerShare = {true, std::sqrt(low_power(spectrum)), now};
+      power = spectrum.bands[DryerBand] * spectrum.bands[DryerBand];
+      dryerShare = {true, spectrum.bands[SpinBand], spectrum.bands[DryerBand], now};
     }
     detector.update(now / 1e6, power, config.detection);
     const auto state = detector.state();
