@@ -35,12 +35,20 @@ public:
     const double on = config.onLevel / 10.0, off = config.offLevel / 10.0;
     if(state_ == Machine::Unknown)
     {
-      // Decide once the average has seen a full time constant.
-      if(seconds - firstSeconds_ >= tau)
-      {
-        state_ = level_ >= on ? Machine::On : Machine::Off;
-        since_ = seconds;
-      }
+      // Decide once the average has seen a full time constant: Off at once,
+      // On only after onSeconds above, as from Off (a start in the middle of a
+      // short burst, such as a dryer's anti-crease turn, stays Off).
+      if(seconds - firstSeconds_ < tau)
+        return;
+      if(level_ < on)
+        state_ = Machine::Off;
+      else if(!above_)
+        above_ = true;
+      else if(seconds - since_ >= config.onSeconds)
+        state_ = Machine::On;
+      else
+        return;
+      since_ = seconds;
       return;
     }
     // since_: when the level first crossed towards the other state.
@@ -65,7 +73,7 @@ public:
   double level() const { return level_; } // mg
 
 private:
-  bool started_ = false;
+  bool started_ = false, above_ = false;
   double firstSeconds_ = 0, lastSeconds_ = 0, since_ = 0, mean_ = 0, level_ = 0;
   Machine state_ = Machine::Unknown;
 };
