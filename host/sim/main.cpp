@@ -345,6 +345,7 @@ private:
       {
         dex::Pikachu::StatusData status{};
         static_cast<dex::StatusData &>(status) = peripheral_status(id);
+        status.ctModels = {dex::Pikachu::CtModel::A10, dex::Pikachu::CtModel::A20, dex::Pikachu::CtModel::A10};
         return reply_addressed(peer, command, id, status);
       }
       if(id == SnorlaxId)

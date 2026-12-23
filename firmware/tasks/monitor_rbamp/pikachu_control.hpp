@@ -8,10 +8,12 @@ namespace pikachu
 class Control
 {
 public:
-  Control(std::uint8_t peripheralId, std::uint32_t sampleMs, std::uint32_t publishMs) : peripheralId_(peripheralId)
+  Control(std::uint8_t peripheralId, std::uint32_t sampleMs, std::uint32_t publishMs, dex::Pikachu::CtModel ctModel)
+      : peripheralId_(peripheralId)
   {
     config_.monitoring.samplePeriodMs = sampleMs;
     config_.monitoring.publishPeriodMs = publishMs;
+    config_.ctModels.fill(ctModel);
   }
 
   const dex::Pikachu::ConfigData &config() const { return config_; }
@@ -26,6 +28,9 @@ public:
   {
     auto candidate = config_;
     const auto result = config_store::load_config({dex::Pikachu::Type, peripheralId_}, candidate);
+    // A record from an older layout of this configuration: start from the defaults.
+    if(result == config_store::Result::SizeMismatch)
+      return config_store::Result::NotFound;
     if(result != config_store::Result::Ok)
       return result;
     if(!valid(candidate))

@@ -28,7 +28,24 @@ using Publication = dex::ResponsePacket<dex::peripheral::AddressedData<dex::Pika
 static_assert(sizeof(Publication) == 64);
 std::atomic<bool> sampleDue{false};
 SemaphoreHandle_t controlMutex = nullptr;
-pikachu::Control control{CONFIG_RBAMP_MONITOR_PERIPHERAL_ID, CONFIG_RBAMP_MONITOR_SAMPLE_PERIOD_MS, CONFIG_RBAMP_MONITOR_PUBLISH_PERIOD_MS};
+// Kconfig gives the default model of every channel; -1 keeps the rbAmp's own.
+constexpr auto DefaultCtModel = CONFIG_RBAMP_MONITOR_CT_MODEL > 0 ? static_cast<dex::Pikachu::CtModel>(CONFIG_RBAMP_MONITOR_CT_MODEL)
+                                                                  : dex::Pikachu::CtModel::Module;
+static_assert(dex::Pikachu::settable_ct_model(DefaultCtModel), "CONFIG_RBAMP_MONITOR_CT_MODEL must be an SCT-013 code (1-7) or -1");
+pikachu::Control control{CONFIG_RBAMP_MONITOR_PERIPHERAL_ID, CONFIG_RBAMP_MONITOR_SAMPLE_PERIOD_MS,
+                         CONFIG_RBAMP_MONITOR_PUBLISH_PERIOD_MS, DefaultCtModel};
+
+// Status as the monitor task last saw it; DEX requests read a copy.
+portMUX_TYPE statusLock = portMUX_INITIALIZER_UNLOCKED;
+dex::Pikachu::StatusData statusSnapshot{};
+
+std::array<std::uint8_t, rbamp_async::MaxChannels> ct_codes(const dex::Pikachu::ConfigData &config)
+{
+  std::array<std::uint8_t, rbamp_async::MaxChannels> codes{};
+  for(std::size_t ch = 0; ch < config.ctModels.size(); ++ch)
+    codes[ch] = static_cast<std::uint8_t>(config.ctModels[ch]);
+  return codes;
+}
 
 bool IRAM_ATTR sample_alarm(gptimer_handle_t, const gptimer_alarm_event_data_t *, void *)
 {
@@ -52,6 +69,28 @@ struct Monitor
   std::uint32_t capturedAt = 0, capturedUtc = 0;
   std::uint32_t accepted = 0, rejected = 0, sent = 0;
   std::int64_t nextDiagnostics = 0;
+
+  void status()
+  {
+    dex::Pikachu::StatusData s{};
+    s.state = meter.error() != ESP_OK      ? dex::State::Fault
+              : !config.monitoring.enabled ? dex::State::Disabled
+              : meter.primed()             ? dex::State::Running
+                                           : dex::State::Initializing;
+    s.errors = static_cast<dex::Error>((meter.error() != ESP_OK ? unsigned(dex::Error::SensorFailed) : 0) |
+                                       (meter.models_rejected() ? unsigned(dex::Error::InvalidConfiguration) : 0));
+    s.notifications = dex::Notification::None;
+    for(std::uint8_t ch = 0; ch < s.ctModels.size(); ++ch)
+    {
+      const auto code = meter.stored_model(ch);
+      const bool sct = meter.sensor_class() == RBAMP_SENSOR_SCT013 && ch < meter.channels() &&
+                       dex::Pikachu::settable_ct_model(static_cast<dex::Pikachu::CtModel>(code)) && code != 0;
+      s.ctModels[ch] = sct ? static_cast<dex::Pikachu::CtModel>(code) : dex::Pikachu::CtModel::Other;
+    }
+    portENTER_CRITICAL(&statusLock);
+    statusSnapshot = s;
+    portEXIT_CRITICAL(&statusLock);
+  }
 
   void diagnostics(std::int64_t now)
   {
@@ -90,6 +129,7 @@ struct Monitor
       }
       nextAllocation = 0;
     }
+    meter.set_models(ct_codes(candidate));
     config = candidate;
     configRevision = revision;
     nextPublish = now + config.monitoring.publishPeriodMs * 1000LL;
@@ -245,6 +285,7 @@ void monitor_rbamp_task(void *)
     monitor.acquisition(now);
     monitor.publish(now);
     monitor.diagnostics(now);
+    monitor.status();
     if(monitor.meter.error() != previousError)
     {
       previousError = monitor.meter.error();
@@ -259,6 +300,19 @@ void monitor_rbamp_task(void *)
 
 dex::ProcessResult process_monitor_rbamp_request(const dex::Request &request, std::uint8_t *response, std::size_t capacity)
 {
+  if(request.command == dex::CommandId::PeripheralStatus)
+  {
+    dex::peripheral::AddressedData<dex::Pikachu::StatusData> packet{};
+    packet.peripheralId = CONFIG_RBAMP_MONITOR_PERIPHERAL_ID;
+    portENTER_CRITICAL(&statusLock);
+    packet.data = statusSnapshot;
+    portEXIT_CRITICAL(&statusLock);
+    const bool valid = request.data.size == 1;
+    const auto encoded = dex::encode_response(
+        {request.command, valid ? dex::Error::None : dex::Error::InvalidParameter, valid ? dex::as_bytes(packet) : dex::Bytes{}},
+        response, capacity);
+    return {encoded.error, encoded.size, dex::Action::None};
+  }
   config_store::Transaction transaction;
   if(!transaction)
   {
@@ -293,7 +347,7 @@ esp_err_t start_monitor_rbamp_task()
 {
   if(CONFIG_RBAMP_MONITOR_SDA_GPIO == CONFIG_RBAMP_MONITOR_SCL_GPIO)
     return ESP_ERR_INVALID_ARG;
-  auto error = monitor.meter.initialize({CONFIG_RBAMP_MONITOR_I2C_PORT, static_cast<gpio_num_t>(CONFIG_RBAMP_MONITOR_SDA_GPIO), static_cast<gpio_num_t>(CONFIG_RBAMP_MONITOR_SCL_GPIO), CONFIG_RBAMP_MONITOR_ADDRESS, CONFIG_RBAMP_MONITOR_CT_MODEL});
+  auto error = monitor.meter.initialize({CONFIG_RBAMP_MONITOR_I2C_PORT, static_cast<gpio_num_t>(CONFIG_RBAMP_MONITOR_SDA_GPIO), static_cast<gpio_num_t>(CONFIG_RBAMP_MONITOR_SCL_GPIO), CONFIG_RBAMP_MONITOR_ADDRESS, ct_codes(monitor.config)});
   if(error != ESP_OK)
     return error;
   gptimer_config_t timer{};

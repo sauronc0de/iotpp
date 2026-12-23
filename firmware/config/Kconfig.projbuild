@@ -151,13 +151,15 @@ menu "rbAmp Pikachu monitoring"
         default 0x50
 
     config RBAMP_MONITOR_CT_MODEL
-        int "SCT-013 model code (-1 preserves device configuration)"
-        range -1 255
+        int "Default SCT-013 model code of every channel (-1 preserves device configuration)"
+        range -1 7
         default -1
         help
-            Use the model code from the rbAmp sensor registry. An unconfigured
-            module needs an explicit model. Factory-paired sensors are preserved;
-            selecting an SCT-013 model for those modules is rejected.
+            Default of the Pikachu CT model of each channel, which the hub can
+            change per channel over DEX: 1=5 A, 2=10 A, 3=30 A, 4=50 A, 5=100 A,
+            6=20 A, 7=60 A. An unconfigured module needs a model for every
+            channel. Factory-paired sensors are preserved; selecting an SCT-013
+            model for those modules is rejected and reported in the status.
 
     config RBAMP_MONITOR_PERIPHERAL_ID
         int "Pikachu peripheral instance ID"

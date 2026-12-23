@@ -14,7 +14,8 @@ struct Config
   int port;
   gpio_num_t sda, scl;
   std::uint8_t address;
-  int ctModel; // -1 preserves sensor configuration
+  // SCT-013 model code per channel; 0 keeps the model stored in the module.
+  std::array<std::uint8_t, MaxChannels> ctModels;
 };
 
 // One owner task and one ISR; no application semaphore, sleep or bus wait.
@@ -25,12 +26,21 @@ public:
   esp_err_t initialize(Config config);
   void poll(std::int64_t now);
   bool ready() const { return phase_ == Phase::Idle; }
+  bool primed() const { return primed_; } // Identified and configured at least once
   bool sample_pending() const { return phase_ == Phase::Sample || complete_; }
   std::uint8_t channels() const { return channels_; }
   bool basic_three_channel() const { return !std_ && channels_ == 3 && voltages_ == 1; }
   esp_err_t error() const { return error_; }
   bool request(std::int64_t now);
   bool take(Reading &sample);
+  // New per-channel SCT-013 codes (0 keeps the stored model). Applied by a
+  // re-detection once no transfer or sample is in progress.
+  void set_models(const std::array<std::uint8_t, MaxChannels> &ctModels);
+  // Valid once the module has been identified (ready()).
+  std::uint8_t sensor_class() const { return sensorClass_; }
+  std::uint8_t stored_model(std::uint8_t ch) const { return ch < MaxChannels ? models_[ch][0] : 0; }
+  // The module refused (or cannot take) the requested models; the stored ones stay in use.
+  bool models_rejected() const { return modelsRejected_; }
 
 private:
   enum class Phase
@@ -61,6 +71,9 @@ private:
   void write(std::uint16_t reg, std::uint8_t value, bool word, std::uint16_t settleMs = 0, bool latch = false);
   void basic_channel(std::uint8_t ch, std::uint8_t field, std::uint16_t flat, void *destination, std::size_t bytes = 4);
   void models(Phase next);
+  esp_err_t open_bus();
+  bool reopen_bus();
+  void recover(std::int64_t now);
   void advance(std::int64_t now);
   void submit(std::int64_t now);
   void fail(esp_err_t error, std::int64_t now);
@@ -81,6 +94,7 @@ private:
   esp_err_t error_ = ESP_OK;
   bool pending_ = false, complete_ = false, std_ = false, resetIssued_ = false;
   bool anchored_ = false, counterAnchored_ = false, primed_ = false;
+  bool reconfigure_ = false, modelsRejected_ = false, busBroken_ = false;
   unsigned retries_ = 0;
   std::int64_t notBefore_ = 0, submittedAt_ = 0, latchAt_ = 0, previousLatch_ = 0;
   std::uint8_t channels_ = 0, voltages_ = 0, sensorClass_ = 0, map_ = 0;

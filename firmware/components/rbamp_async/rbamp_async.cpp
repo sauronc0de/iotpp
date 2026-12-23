@@ -70,8 +70,25 @@ esp_err_t Meter::initialize(Config config)
   if(error != ESP_OK)
     return error;
   bus_ = nullptr;
+  error = open_bus();
+  if(error != ESP_OK)
+    return error;
+  reset_program(Phase::Detect);
+  read(RBAMP_STD_REG_ID, identity_.data(), identity_.size(), true);
+  return ESP_OK;
+}
+
+esp_err_t Meter::open_bus()
+{
+  i2c_master_bus_config_t bus{};
+  bus.i2c_port = config_.port;
+  bus.sda_io_num = config_.sda;
+  bus.scl_io_num = config_.scl;
+  bus.clk_source = I2C_CLK_SRC_DEFAULT;
+  bus.glitch_ignore_cnt = 7;
   bus.trans_queue_depth = 1;
-  error = i2c_new_master_bus(&bus, &bus_);
+  bus.flags.enable_internal_pullup = true;
+  auto error = i2c_new_master_bus(&bus, &bus_);
   if(error != ESP_OK)
     return error;
   i2c_device_config_t device{};
@@ -86,12 +103,51 @@ esp_err_t Meter::initialize(Config config)
     return error;
   i2c_master_event_callbacks_t callbacks{};
   callbacks.on_trans_done = done;
-  error = i2c_master_register_event_callbacks(device_, &callbacks, this);
-  if(error != ESP_OK)
-    return error;
-  reset_program(Phase::Detect);
-  read(RBAMP_STD_REG_ID, identity_.data(), identity_.size(), true);
-  return ESP_OK;
+  return i2c_master_register_event_callbacks(device_, &callbacks, this);
+}
+
+// Tear the bus down (its ISR included, so nothing writes into our buffers any
+// more) and build it again. False while the driver still holds the port.
+bool Meter::reopen_bus()
+{
+  if(bus_ != nullptr)
+    i2c_master_bus_reset(bus_); // Hardware FSM reset + bus clear; marks the bus idle.
+  if(device_ != nullptr && i2c_master_bus_rm_device(device_) == ESP_OK)
+    device_ = nullptr;
+  if(device_ == nullptr && bus_ != nullptr && i2c_del_master_bus(bus_) == ESP_OK)
+    bus_ = nullptr;
+  if(bus_ != nullptr)
+    return false;
+  event_.store(0, std::memory_order_release);
+  if(open_bus() != ESP_OK)
+  {
+    if(device_ != nullptr && i2c_master_bus_rm_device(device_) == ESP_OK)
+      device_ = nullptr;
+    if(device_ == nullptr && bus_ != nullptr && i2c_del_master_bus(bus_) == ESP_OK)
+      bus_ = nullptr;
+    return false;
+  }
+  busBroken_ = false;
+  return true;
+}
+
+// A submitted transfer that never completes (no ISR) would otherwise leave
+// acquisition stopped until the next restart.
+void Meter::recover(std::int64_t now)
+{
+  ESP_LOGW("rbamp_async", "I2C transfer did not complete; resetting the bus");
+  pending_ = false;
+  busBroken_ = true;
+  reopen_bus();
+  fail(ESP_ERR_TIMEOUT, now);
+}
+
+void Meter::set_models(const std::array<std::uint8_t, MaxChannels> &ctModels)
+{
+  if(ctModels == config_.ctModels)
+    return;
+  config_.ctModels = ctModels;
+  reconfigure_ = true;
 }
 
 bool IRAM_ATTR Meter::done(i2c_master_dev_handle_t, const i2c_master_event_data_t *event, void *context)
@@ -158,10 +214,11 @@ void Meter::poll(std::int64_t now)
     const auto event = event_.exchange(0, std::memory_order_acquire);
     if(event == 0)
     {
-      // Never recycle buffers while hardware may still write into them. A
-      // missing ISR faults acquisition only; UDP and FIFO continue running.
+      // Never recycle buffers while hardware may still write into them: a
+      // missing ISR is resolved by tearing the bus down, which removes the
+      // ISR, then retrying. UDP and FIFO keep running meanwhile.
       if(now - submittedAt_ > 2000000)
-        error_ = ESP_ERR_TIMEOUT;
+        recover(now);
       return;
     }
     pending_ = false;
@@ -185,10 +242,24 @@ void Meter::poll(std::int64_t now)
       ++operation_;
     }
   }
+  if(reconfigure_ && phase_ == Phase::Idle && !complete_)
+  {
+    // New CT models: identify the module again and apply them.
+    reconfigure_ = false;
+    phase_ = Phase::Retry;
+    notBefore_ = now;
+    anchored_ = false;
+  }
   if(now < notBefore_)
     return;
   if(phase_ == Phase::Retry)
   {
+    if(busBroken_ && !reopen_bus())
+    {
+      notBefore_ = now + 5000000;
+      return;
+    }
+    reconfigure_ = false;
     reset_program(Phase::Detect);
     read(RBAMP_STD_REG_ID, identity_.data(), identity_.size(), true);
   }
@@ -304,44 +375,55 @@ void Meter::advance(std::int64_t now)
     models(Phase::Models);
     break;
   case Phase::Models: {
-    if(sensorClass_ == RBAMP_SENSOR_UNSET && config_.ctModel < 0)
-      return fail(ESP_ERR_INVALID_STATE, now);
     reset_program(Phase::Configure);
-    if(config_.ctModel >= 0)
+    modelsRejected_ = false;
+    bool any = false, all = true, usable = !rbampi_sensor_class_paired(sensorClass_);
+    for(std::uint8_t ch = 0; ch < channels_; ++ch)
     {
-      const auto selected = static_cast<std::uint8_t>(config_.ctModel);
-      if(rbampi_sensor_class_paired(sensorClass_) || rbamp_sensor_model_lookup(RBAMP_SENSOR_SCT013, selected) == nullptr)
-        return fail(ESP_ERR_INVALID_ARG, now);
-      if(sensorClass_ != RBAMP_SENSOR_SCT013)
-        write(std_ ? RBAMP_STD_REG_CFG_CLASS : RBAMP_V2_REG_SENSOR_CLASS, RBAMP_SENSOR_SCT013, std_);
-      for(std::uint8_t ch = 0; ch < channels_; ++ch)
+      const auto selected = config_.ctModels[ch];
+      any |= selected != 0;
+      all &= selected != 0;
+      if(selected != 0 && (rbamp_sensor_model_lookup(RBAMP_SENSOR_SCT013, selected) == nullptr || (!std_ && ch >= 3)))
+        usable = false; // Unknown code, or a Senior binding (extended provisioning protocol).
+    }
+    // Switching the module to the SCT-013 class needs a model for every channel.
+    usable &= sensorClass_ == RBAMP_SENSOR_SCT013 || all;
+    usable &= std_ ? (caps_ & RBAMP_STD_CAP_CHMAP_PERSIST) != 0 : (caps_ & RBAMP_V2_CAP_SAVE_USER_CONFIG) != 0;
+    if(any && !usable)
+    {
+      modelsRejected_ = true;
+      ESP_LOGW("rbamp_async", "Requested CT models cannot be applied to this module (class %u); keeping the stored ones",
+               unsigned(sensorClass_));
+    }
+    if(sensorClass_ == RBAMP_SENSOR_UNSET && !(any && usable))
+      return fail(ESP_ERR_INVALID_STATE, now); // An unconfigured module needs a model for every channel.
+    if(!any || !usable)
+      break;
+    if(sensorClass_ != RBAMP_SENSOR_SCT013)
+      write(std_ ? RBAMP_STD_REG_CFG_CLASS : RBAMP_V2_REG_SENSOR_CLASS, RBAMP_SENSOR_SCT013, std_);
+    for(std::uint8_t ch = 0; ch < channels_; ++ch)
+    {
+      const auto selected = config_.ctModels[ch];
+      if(selected == 0 || (models_[ch][0] == selected && sensorClass_ == RBAMP_SENSOR_SCT013))
+        continue;
+      ESP_LOGI("rbamp_async", "Channel %u: CT model %u -> %u", unsigned(ch + 1), unsigned(models_[ch][0]), unsigned(selected));
+      if(std_)
       {
-        if(models_[ch][0] == selected && sensorClass_ == RBAMP_SENSOR_SCT013)
-          continue;
-        if(std_)
-        {
-          if(!(caps_ & RBAMP_STD_CAP_CHMAP_PERSIST))
-            return fail(ESP_ERR_NOT_SUPPORTED, now);
-          write(RBAMP_STD_CHMAP_MODEL_BASE + ch, selected, true);
-          if(ch == 0)
-            write(RBAMP_STD_REG_CFG_CT_MODEL, selected, true);
-        }
-        else
-        {
-          if(ch >= 3)
-            return fail(ESP_ERR_NOT_SUPPORTED, now); // Senior binding needs its extended provisioning protocol.
-          write(RBAMP_V2_REG_CT_MODEL, selected, false);
-          write(RBAMP_V2_REG_COMMAND, RBAMP_V2_CMD_SET_CT_MODEL_CH0 + ch, false, RBAMP_V2_SETTLE_MS_SET_CT_MODEL_CH0);
-        }
+        write(RBAMP_STD_CHMAP_MODEL_BASE + ch, selected, true);
+        if(ch == 0)
+          write(RBAMP_STD_REG_CFG_CT_MODEL, selected, true);
       }
-      if(operationCount_ != 0)
+      else
       {
-        if(!std_ && !(caps_ & RBAMP_V2_CAP_SAVE_USER_CONFIG))
-          return fail(ESP_ERR_NOT_SUPPORTED, now);
-        write(std_ ? RBAMP_STD_REG_COMMAND : RBAMP_V2_REG_COMMAND,
-              std_ ? RBAMP_STD_CMD_SAVE_CONFIG : RBAMP_V2_CMD_SAVE_USER_CONFIG, std_, 700);
-        read(std_ ? RBAMP_STD_REG_CFG_CLASS : RBAMP_V2_REG_SENSOR_CLASS, &sensorClass_, 1, std_);
+        write(RBAMP_V2_REG_CT_MODEL, selected, false);
+        write(RBAMP_V2_REG_COMMAND, RBAMP_V2_CMD_SET_CT_MODEL_CH0 + ch, false, RBAMP_V2_SETTLE_MS_SET_CT_MODEL_CH0);
       }
+    }
+    if(operationCount_ != 0)
+    {
+      write(std_ ? RBAMP_STD_REG_COMMAND : RBAMP_V2_REG_COMMAND,
+            std_ ? RBAMP_STD_CMD_SAVE_CONFIG : RBAMP_V2_CMD_SAVE_USER_CONFIG, std_, 700);
+      read(std_ ? RBAMP_STD_REG_CFG_CLASS : RBAMP_V2_REG_SENSOR_CLASS, &sensorClass_, 1, std_);
     }
     break;
   }
@@ -352,8 +434,12 @@ void Meter::advance(std::int64_t now)
     bool reset = false;
     for(std::uint8_t ch = 0; ch < channels_; ++ch)
     {
-      if(config_.ctModel >= 0 && (sensorClass_ != RBAMP_SENSOR_SCT013 || models_[ch][0] != config_.ctModel))
-        return fail(ESP_ERR_INVALID_RESPONSE, now);
+      const auto selected = config_.ctModels[ch];
+      if(selected != 0 && !modelsRejected_ && (sensorClass_ != RBAMP_SENSOR_SCT013 || models_[ch][0] != selected))
+      {
+        modelsRejected_ = true; // Measure with what the module kept rather than stop.
+        ESP_LOGW("rbamp_async", "Channel %u kept CT model %u instead of %u", unsigned(ch + 1), unsigned(models_[ch][0]), unsigned(selected));
+      }
       if(sensorClass_ == RBAMP_SENSOR_SCT013 && rbamp_sensor_model_lookup(sensorClass_, models_[ch][0]) == nullptr)
         return fail(ESP_ERR_INVALID_STATE, now);
       scales_[ch] = 1;

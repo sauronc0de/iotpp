@@ -8,6 +8,27 @@ namespace dex::Pikachu
 inline constexpr std::uint8_t Type = 25;
 inline constexpr std::size_t BasicChannelCount = 3;
 
+// Current transformer of a channel: a YHDC SCT-013 voltage-output clamp by its
+// rated current. The values are the rbAmp's SCT-013 model codes. In the
+// configuration, Module keeps whatever the rbAmp already has stored; in the
+// status, Other is a sensor outside the SCT-013 class (or not read yet).
+enum class CtModel : std::uint8_t
+{
+  Module = 0,
+  A5 = 1,
+  A10 = 2,
+  A30 = 3,
+  A50 = 4,
+  A100 = 5,
+  A20 = 6,
+  A60 = 7,
+  Other = 0xFF
+};
+inline constexpr bool settable_ct_model(CtModel model)
+{
+  return model >= CtModel::Module && model <= CtModel::A60;
+}
+
 #pragma pack(push, 1)
 struct BasicChannelSample
 {
@@ -30,6 +51,7 @@ using MonitoringPublication = dex::MonitoringPublication<BasicSample>;
 
 struct ConfigData : dex::peripheral::ConfigData
 {
+  std::array<CtModel, BasicChannelCount> ctModels{}; // Module: keep the rbAmp's stored model
 };
 inline constexpr std::uint32_t MinSamplePeriodMs = 1000;
 inline constexpr std::uint32_t MaxSamplePeriodMs = 60000;
@@ -40,17 +62,22 @@ struct InfoData : dex::peripheral::InfoData
 };
 struct StatusData : dex::peripheral::StatusData
 {
+  std::array<CtModel, BasicChannelCount> ctModels{CtModel::Other, CtModel::Other, CtModel::Other}; // Stored in the rbAmp
 };
 #pragma pack(pop)
 
 static_assert(sizeof(BasicChannelSample) == 16);
 static_assert(sizeof(BasicSample) == 54);
 static_assert(sizeof(MonitoringPublication) == 58);
+static_assert(sizeof(ConfigData) == sizeof(dex::peripheral::ConfigData) + BasicChannelCount);
 
 // Single source of the configuration rule: firmware and hub both call it.
 inline bool valid_config(const ConfigData &config)
 {
   const auto &m = config.monitoring;
+  for(const auto model : config.ctModels)
+    if(!settable_ct_model(model))
+      return false;
   return m.enabled <= 1 && m.samplePeriodMs >= MinSamplePeriodMs && m.samplePeriodMs <= MaxSamplePeriodMs &&
          m.publishPeriodMs >= m.samplePeriodMs && m.publishPeriodMs <= MaxPublishPeriodMs;
 }
@@ -77,10 +104,20 @@ constexpr auto dex_describe(const BasicSample *)
 
 constexpr auto dex_describe(const ConfigData *)
 {
+  using Self = ConfigData;
   return meta::fields(meta::base<peripheral::ConfigData>(),
                       meta::at("monitoring.samplePeriodMs").range(MinSamplePeriodMs, MaxSamplePeriodMs),
                       meta::at("monitoring.publishPeriodMs").range(MinSamplePeriodMs, MaxPublishPeriodMs)
-                          .describe("Not shorter than the sample period"));
+                          .describe("Not shorter than the sample period"),
+                      DEX_FIELD(ctModels).label("CT model")
+                          .doc("SCT-013 clamp of each channel by its rated current; Module keeps the rbAmp's stored model"));
+}
+
+constexpr auto dex_describe(const StatusData *)
+{
+  using Self = StatusData;
+  return meta::fields(meta::base<peripheral::StatusData>(),
+                      DEX_FIELD(ctModels).label("CT model").doc("SCT-013 model stored in the rbAmp for each channel"));
 }
 
 // Peripheral traits: everything a host needs to drive this peripheral.
