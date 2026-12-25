@@ -187,6 +187,47 @@ json Storage::history(const std::vector<std::int64_t> &ids, std::int64_t from, s
   return {{"from", from}, {"to", to}, {"bucket", raw ? 0 : bucket}, {"series", std::move(series)}};
 }
 
+MonthCounter Storage::month_counter(std::int64_t counter, std::int64_t total, std::int64_t monthStart, std::int64_t before)
+{
+  std::lock_guard lock(mutex_);
+  Statement newest(db_, "SELECT max(ts) FROM samples WHERE signal=? AND ts BETWEEN ? AND ?");
+  newest.bind(total, monthStart, before - 1);
+  const std::int64_t written = newest.step() && !newest.null(0) ? newest.integer(0) : monthStart - 1;
+
+  // The last reading before the month is the baseline: its increase belongs here.
+  MonthCounter state{monthStart};
+  Statement before_month(db_, "SELECT ts, value FROM samples WHERE signal=? AND ts < ? ORDER BY ts DESC LIMIT 1");
+  before_month.bind(counter, monthStart);
+  bool first = !before_month.step();
+  if(!first)
+    state.lastTs = before_month.integer(0), state.last = before_month.real(1);
+  exec("BEGIN");
+  try
+  {
+    Statement rows(db_, "SELECT ts, value FROM samples WHERE signal=? AND ts BETWEEN ? AND ? ORDER BY ts");
+    Statement insert(db_, "INSERT OR IGNORE INTO samples(signal, ts, value) VALUES(?,?,?)");
+    rows.bind(counter, monthStart, before - 1);
+    while(rows.step())
+    {
+      const auto ts = rows.integer(0);
+      const auto value = rows.real(1);
+      if(!first)
+        state.total += counter_increase(state.last, value);
+      first = false;
+      state.last = value, state.lastTs = ts;
+      if(ts > written)
+        insert.bind(total, ts, state.total).run();
+    }
+    exec("COMMIT");
+  }
+  catch(...)
+  {
+    exec("ROLLBACK");
+    throw;
+  }
+  return state;
+}
+
 json Storage::signals(const std::string &device)
 {
   std::lock_guard lock(mutex_);

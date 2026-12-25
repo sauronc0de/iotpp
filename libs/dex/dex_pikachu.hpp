@@ -90,7 +90,7 @@ constexpr auto dex_describe(const BasicChannelSample *)
                       DEX_FIELD(peakCurrent).unit("A").scale(0.01),
                       DEX_FIELD(power).unit("W").primary(),
                       DEX_FIELD(powerFactor).scale(0.001),
-                      DEX_FIELD(energy).unit("Wh").primary().doc("Accumulated during this ESP32 session"));
+                      DEX_FIELD(energy).unit("Wh").monthly().doc("Accumulated during this ESP32 session"));
 }
 
 constexpr auto dex_describe(const BasicSample *)
@@ -99,7 +99,7 @@ constexpr auto dex_describe(const BasicSample *)
   return meta::fields(DEX_FIELD(frequency).unit("Hz").scale(0.01),
                       DEX_FIELD(voltage).unit("V").scale(0.1),
                       DEX_FIELD(peakVoltage).unit("V").scale(0.1),
-                      DEX_FIELD(channels).label("Channel"));
+                      DEX_FIELD(channels).label("Channel").total());
 }
 
 constexpr auto dex_describe(const ConfigData *)

@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -47,6 +48,23 @@ struct Sample
   double value;
 };
 
+// Increase of a counter that restarts at 0 when its device restarts. Falling
+// below half the previous reading is a restart (all of `value` is new); smaller
+// drops are noise around a steady counter (e.g. a slightly negative power).
+inline double counter_increase(double previous, double value)
+{
+  return value < previous * 0.5 ? std::max(value, 0.0) : value - previous;
+}
+
+// Running calendar-month increase of one counter signal.
+struct MonthCounter
+{
+  std::int64_t month = 0;  // Unix ms of the month start; 0 = not loaded.
+  std::int64_t lastTs = 0; // Last counter sample used; 0 = none yet (the next one is the baseline).
+  double last = 0;
+  double total = 0;
+};
+
 class Storage
 {
 public:
@@ -59,6 +77,9 @@ public:
   void insert(const std::vector<Sample> &samples);
   json history(const std::vector<std::int64_t> &ids, std::int64_t from, std::int64_t to, int points);
   json signals(const std::string &device = {});
+  // Month total of `counter` from the samples in [monthStart, before), also
+  // written as `total` samples where those are missing (charts from day 1).
+  MonthCounter month_counter(std::int64_t counter, std::int64_t total, std::int64_t monthStart, std::int64_t before);
 
   std::int64_t add_event(Event &event);
   json events(int limit, std::int64_t beforeId, const std::string &severity, const std::string &device, bool unackedOnly);

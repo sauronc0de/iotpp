@@ -55,6 +55,8 @@ export function formatNumber(value, unit = '', scaled = false) {
     while (Math.abs(v) >= 1024 && i < BYTES.length - 1) { v /= 1024; i++; }
     return { text: v.toLocaleString(undefined, { maximumFractionDigits: i ? 2 : 0 }), unit: BYTES[i] };
   }
+  if (unit === 'Wh' && Math.abs(value) >= 1000)
+    return { text: (value / 1000).toLocaleString(undefined, { maximumFractionDigits: Math.abs(value) >= 100000 ? 1 : 2 }), unit: 'kWh' };
   if (unit === 's' && value > 1e9) return { text: new Date(value * 1000).toLocaleString(), unit: '' };
   const abs = Math.abs(value);
   const digits = Number.isInteger(value) && !scaled ? 0 : abs >= 1000 ? 1 : abs >= 100 ? 1 : abs >= 10 ? 2 : 3;

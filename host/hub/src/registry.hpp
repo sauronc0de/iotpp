@@ -35,6 +35,19 @@ struct PeripheralType
   // Monitoring: flattened signals and their values (same order).
   std::size_t monitoringSize = 0;
   std::vector<reflect::Signal> signals;
+  // Signals the hub computes (not in the payload). Their values follow the
+  // payload's in one index space: value[signals.size() + i] is derived[i].
+  struct Derived
+  {
+    enum class Kind
+    {
+      Month, // Calendar-month increase of the counter at sources[0].
+      Sum    // Sum of the values at `sources`.
+    } kind;
+    std::vector<std::size_t> sources;
+    reflect::Signal signal;
+  };
+  std::vector<Derived> derived;
   std::function<bool(dex::Bytes, std::uint32_t &timestamp, std::vector<double> &values)> sample;
 };
 

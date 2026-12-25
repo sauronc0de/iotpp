@@ -93,6 +93,7 @@ private:
   json execute_payload(const std::string &key, dex::CommandId command, const Buffer &payload, bool retry);
   json apply(Device &device, dex::CommandId command, const Reply &reply);
   json ingest(Device &device, std::uint8_t pid, dex::Bytes payload);
+  double month_total(std::int64_t counter, std::int64_t total, std::int64_t ts, double value);
   void seen(Device &device);
   void failed(Device &device);
   void diff_status(Device &device, int pid, const std::optional<dex::StatusData> &before, const dex::StatusData &now);
@@ -114,6 +115,7 @@ private:
   DexLink *link_ = nullptr;
   std::mutex mutex_;
   std::map<std::string, Device> devices_;
+  std::map<std::int64_t, MonthCounter> months_; // By counter signal id.
   std::atomic<bool> running_{false};
   std::condition_variable_any wake_;
   std::mutex wakeMutex_;

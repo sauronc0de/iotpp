@@ -529,6 +529,14 @@ struct Signal
   std::string kind;  // number | enum | flags | bool
   std::string enumName;
   bool primary = false;
+  bool monthly = false; // The hub derives "<key>Month": its calendar-month increase.
+  std::string total;    // Inside a `.total()` array: key of the sum ("channels.total.power").
+  std::string totalLabel;
+};
+
+struct TotalPath
+{
+  std::string key, label; // Empty outside a `.total()` array.
 };
 
 inline std::string join(const std::string &prefix, const std::string &part, const char *separator)
@@ -539,7 +547,7 @@ inline std::string join(const std::string &prefix, const std::string &part, cons
 // Flatten every numeric/enum leaf. Strings are not signals.
 template <typename T>
 void collect_signals(std::vector<Signal> &out, json &enums, const std::string &key, const std::string &label,
-                     const FieldInfo &info)
+                     const FieldInfo &info, const TotalPath &total = {})
 {
   if constexpr(is_char_array_v<T>)
     return;
@@ -547,17 +555,22 @@ void collect_signals(std::vector<Signal> &out, json &enums, const std::string &k
   {
     for(std::size_t i = 0; i < std::tuple_size_v<T>; ++i)
       collect_signals<typename T::value_type>(out, enums, join(key, std::to_string(i), "."),
-                                              label + " " + std::to_string(i + 1), info);
+                                              label + " " + std::to_string(i + 1), info,
+                                              info.total ? TotalPath{join(key, "total", "."), "Total"} : total);
   }
   else if constexpr(std::is_enum_v<T>)
-    out.push_back({key, label, "", FlagsEnum<T> ? "flags" : "enum", enum_schema<T>(enums), info.primary});
+    out.push_back({key, label, "", FlagsEnum<T> ? "flags" : "enum", enum_schema<T>(enums), info.primary, false, "", ""});
   else if constexpr(std::is_arithmetic_v<T>)
-    out.push_back({key, label, info.unit, info.isBoolean ? "bool" : "number", "", info.primary});
+    out.push_back({key, label, info.unit, info.isBoolean ? "bool" : "number", "", info.primary, info.monthly,
+                   total.key, total.label});
   else
     for_each_field<T>([&](const auto &field) {
       using M = typename std::decay_t<decltype(field)>::Member;
       collect_signals<M>(out, enums, join(key, field.info.name, "."), join(label, label_of(field.info), " › "),
-                         field.info);
+                         field.info,
+                         total.key.empty() ? total
+                                           : TotalPath{join(total.key, field.info.name, "."),
+                                                       join(total.label, label_of(field.info), " › ")});
     });
 }
 

@@ -1,6 +1,7 @@
 #include "devices.hpp"
 
 #include <algorithm>
+#include <ctime>
 #include <cstdio>
 #include <tuple>
 #include <iostream>
@@ -602,6 +603,24 @@ json DeviceManager::ingest(Device &device, std::uint8_t pid, dex::Bytes payload)
       device.lastEnum[memo] = values[i];
     }
   }
+  // Hub-computed signals, in the same index space as the payload values.
+  for(const auto &derived : type->derived)
+  {
+    double value = 0;
+    if(derived.kind == PeripheralType::Derived::Kind::Month)
+    {
+      const auto source = derived.sources.front();
+      value = month_total(storage_.signal_id(device.key, pid, type->type, type->signals[source].key),
+                          storage_.signal_id(device.key, pid, type->type, derived.signal.key), ts, values[source]);
+    }
+    else
+      for(const auto source : derived.sources)
+        value += values[source];
+    values.push_back(value);
+    const auto id = storage_.signal_id(device.key, pid, type->type, derived.signal.key);
+    rows.push_back({id, ts, value});
+    live[std::to_string(id)] = value;
+  }
   storage_.insert(rows);
   p->monitoring = type->decodeMonitoring(payload);
   p->monitoringAt = now_ms();
@@ -609,6 +628,34 @@ json DeviceManager::ingest(Device &device, std::uint8_t pid, dex::Bytes payload)
   ++device.publications;
   bus_.publish("samples", {{"device", device.key}, {"peripheral", pid}, {"ts", ts}, {"values", std::move(live)}});
   return p->monitoring;
+}
+
+// Start of the local calendar month that contains `ts` (Unix ms).
+static std::int64_t month_start(std::int64_t ts)
+{
+  const std::time_t seconds = ts / 1000;
+  std::tm local{};
+  localtime_r(&seconds, &local);
+  local.tm_mday = 1;
+  local.tm_hour = local.tm_min = local.tm_sec = 0;
+  local.tm_isdst = -1;
+  return static_cast<std::int64_t>(std::mktime(&local)) * 1000;
+}
+
+double DeviceManager::month_total(std::int64_t counter, std::int64_t total, std::int64_t ts, double value)
+{
+  auto &state = months_[counter];
+  const auto month = month_start(ts);
+  if(state.month == 0)
+    state = storage_.month_counter(counter, total, month, ts); // Hub start: rebuild from the stored counter.
+  if(ts <= state.lastTs)
+    return state.total; // Late or repeated sample: already counted.
+  if(month > state.month)
+    state.month = month, state.total = 0; // The increase since the last reading counts for the new month.
+  if(state.lastTs)
+    state.total += counter_increase(state.last, value);
+  state.last = value, state.lastTs = ts;
+  return state.total;
 }
 
 // ---- Health and notifications ---------------------------------------------------

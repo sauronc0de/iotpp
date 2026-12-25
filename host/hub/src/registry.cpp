@@ -43,6 +43,35 @@ json signal_json(const Signal &signal)
 
 namespace
 {
+// Monthly totals of `.monthly()` counters, then per-key sums of the primary
+// values inside `.total()` arrays (monthly totals included).
+void derive_signals(PeripheralType &t)
+{
+  using Kind = PeripheralType::Derived::Kind;
+  const auto suffixed = [](const std::string &text, const char *suffix) { return text.empty() ? text : text + suffix; };
+  for(std::size_t i = 0; i < t.signals.size(); ++i)
+    if(const auto &s = t.signals[i]; s.monthly)
+      t.derived.push_back({Kind::Month, {i},
+                           {s.key + "Month", s.label + " this month", s.unit, "number", "", true, false,
+                            suffixed(s.total, "Month"), suffixed(s.totalLabel, " this month")}});
+  std::vector<std::pair<const reflect::Signal *, std::size_t>> all;
+  for(std::size_t i = 0; i < t.signals.size(); ++i)
+    all.push_back({&t.signals[i], i});
+  for(std::size_t i = 0; i < t.derived.size(); ++i)
+    all.push_back({&t.derived[i].signal, t.signals.size() + i});
+  std::vector<PeripheralType::Derived> sums;
+  for(const auto &[s, index] : all)
+  {
+    if(s->total.empty() || !s->primary || s->kind != "number")
+      continue;
+    auto it = std::find_if(sums.begin(), sums.end(), [&](const auto &d) { return d.signal.key == s->total; });
+    if(it == sums.end())
+      it = sums.insert(sums.end(), {Kind::Sum, {}, {s->total, s->totalLabel, s->unit, "number", "", true, false, "", ""}});
+    it->sources.push_back(index);
+  }
+  t.derived.insert(t.derived.end(), sums.begin(), sums.end());
+}
+
 template <typename T>
 constexpr bool present = !std::is_same_v<T, dex::meta::None>;
 
@@ -148,9 +177,12 @@ void add_type(Built &built, json &enums)
       reflect::collect_values<X>(data.data + offsetof(M, data), {}, values);
       return true;
     };
+    derive_signals(t);
     json signals = json::array();
     for(const auto &signal : t.signals)
       signals.push_back(reflect::signal_json(signal));
+    for(const auto &derived : t.derived)
+      signals.push_back(reflect::signal_json(derived.signal));
     entry["signals"] = std::move(signals);
     entry["monitoring"] = reflect::schema_of<M>(enums);
   }
