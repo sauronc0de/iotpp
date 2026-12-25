@@ -24,9 +24,11 @@ export function Dashboard() {
   let charted = s.pinned.map((id) => s.signalsById.get(id)).filter(Boolean);
   const pinned = charted.length > 0;
   if (!pinned) {
-    const first = s.signals.find((x) => x.kind === 'number' && x.unit);
-    charted = first ? s.signals.filter((x) => x.device === first.device && x.peripheral === first.peripheral && x.unit &&
-      ['V', 'W', 'Hz'].includes(x.unit)) : [];
+    const lead = s.signals.find((x) => x.primary);
+    const first = lead || s.signals.find((x) => x.kind === 'number' && x.unit);
+    const same = (x) => first && x.device === first.device && x.peripheral === first.peripheral;
+    charted = lead ? s.signals.filter((x) => same(x) && x.primary)
+      : s.signals.filter((x) => same(x) && x.unit && ['V', 'W', 'Hz'].includes(x.unit));
   }
 
   return html`
@@ -49,7 +51,7 @@ export function Dashboard() {
       actions=${html`${!pinned ? html`<span class="small faint">Pin signals from the Signals page (★)</span>` : html`
         <button class="btn ghost small" onClick=${() => { save('pinned', []); update({ pinned: [] }); }}>Clear pins</button>`}
         <${Segmented} value=${range} onChange=${setRange} options=${[['5m', 'Live'], ['1h', '1h'], ['24h', '24h'], ['7d', '7d']]} />`}>
-      ${charted.length ? html`<${SignalCharts} signals=${charted} range=${rangeOf(range)} height=${200} />`
+      ${charted.length ? html`<${SignalCharts} signals=${charted} range=${rangeOf(range)} height=${200} columns="three" />`
         : html`<${Empty} icon="activity" title="No monitoring data yet">Signals appear automatically when devices publish.<//>`}
     <//>
 

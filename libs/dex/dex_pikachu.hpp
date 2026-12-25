@@ -86,11 +86,11 @@ inline bool valid_config(const ConfigData &config)
 constexpr auto dex_describe(const BasicChannelSample *)
 {
   using Self = BasicChannelSample;
-  return meta::fields(DEX_FIELD(current).unit("A").scale(0.01),
+  return meta::fields(DEX_FIELD(current).unit("A").scale(0.01).primary(),
                       DEX_FIELD(peakCurrent).unit("A").scale(0.01),
-                      DEX_FIELD(power).unit("W"),
+                      DEX_FIELD(power).unit("W").primary(),
                       DEX_FIELD(powerFactor).scale(0.001),
-                      DEX_FIELD(energy).unit("Wh").doc("Accumulated during this ESP32 session"));
+                      DEX_FIELD(energy).unit("Wh").primary().doc("Accumulated during this ESP32 session"));
 }
 
 constexpr auto dex_describe(const BasicSample *)

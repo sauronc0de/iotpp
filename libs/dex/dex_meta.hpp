@@ -38,6 +38,7 @@ struct FieldInfo
   double max = std::numeric_limits<double>::infinity();
   bool readOnly = false;
   bool isBoolean = false; // Integer used as 0/1 switch.
+  bool primary = false;   // Monitoring value worth showing at a glance; hosts hide the rest behind a detail view.
 };
 
 template <typename C, typename M>
@@ -54,6 +55,7 @@ struct Field
   constexpr Field scale(double value) const { return with([&](FieldInfo &i) { i.scale = value; }); }
   constexpr Field range(double lo, double hi) const { return with([&](FieldInfo &i) { i.min = lo; i.max = hi; }); }
   constexpr Field readonly() const { return with([](FieldInfo &i) { i.readOnly = true; }); }
+  constexpr Field primary() const { return with([](FieldInfo &i) { i.primary = true; }); }
   constexpr Field boolean() const { return with([](FieldInfo &i) { i.isBoolean = true; i.min = 0; i.max = 1; }); }
 
 private:

@@ -528,6 +528,7 @@ struct Signal
   std::string unit;
   std::string kind;  // number | enum | flags | bool
   std::string enumName;
+  bool primary = false;
 };
 
 inline std::string join(const std::string &prefix, const std::string &part, const char *separator)
@@ -549,9 +550,9 @@ void collect_signals(std::vector<Signal> &out, json &enums, const std::string &k
                                               label + " " + std::to_string(i + 1), info);
   }
   else if constexpr(std::is_enum_v<T>)
-    out.push_back({key, label, "", FlagsEnum<T> ? "flags" : "enum", enum_schema<T>(enums)});
+    out.push_back({key, label, "", FlagsEnum<T> ? "flags" : "enum", enum_schema<T>(enums), info.primary});
   else if constexpr(std::is_arithmetic_v<T>)
-    out.push_back({key, label, info.unit, info.isBoolean ? "bool" : "number", ""});
+    out.push_back({key, label, info.unit, info.isBoolean ? "bool" : "number", "", info.primary});
   else
     for_each_field<T>([&](const auto &field) {
       using M = typename std::decay_t<decltype(field)>::Member;

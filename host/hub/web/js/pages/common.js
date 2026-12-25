@@ -48,6 +48,34 @@ export function LiveTile({ signal, selected, onClick }) {
   </div>`;
 }
 
+// Primary signals as a compact table: one row per label prefix ("Channel 1"),
+// one column per last label part ("Current"). Built for small screens.
+export function splitLabel(label) {
+  const at = label.lastIndexOf(' › ');
+  return at < 0 ? ['', label] : [label.slice(0, at), label.slice(at + 3)];
+}
+
+export function SummaryTable({ signals }) {
+  useLive();
+  const rows = new Map();
+  const columns = [];
+  for (const s of signals) {
+    const [row, column] = splitLabel(s.label);
+    if (!columns.includes(column)) columns.push(column);
+    if (!rows.has(row)) rows.set(row, new Map());
+    rows.get(row).set(column, s);
+  }
+  const named = [...rows.keys()].some((r) => r);
+  return html`<table class="summary">
+    <thead><tr>${named ? html`<th></th>` : null}${columns.map((c) => html`<th>${c}</th>`)}</tr></thead>
+    <tbody>${[...rows].map(([row, cells]) => html`<tr>
+      ${named ? html`<th>${row}</th>` : null}
+      ${columns.map((c) => { const s = cells.get(c); const last = s && lastValue(s.id);
+        return html`<td class="num" title=${last ? new Date(last.t).toLocaleString() : ''}>${s && last ? formatSignal(s, last.v) : '—'}</td>`; })}
+    </tr>`)}</tbody>
+  </table>`;
+}
+
 // Charts for a set of signals: one chart per unit (or per enum) so scales make sense.
 export function groupSignals(signals) {
   const groups = new Map();
@@ -59,10 +87,10 @@ export function groupSignals(signals) {
   return [...groups.values()];
 }
 
-export function SignalCharts({ signals, range, height = 240, compactLabels = false }) {
+export function SignalCharts({ signals, range, height = 240, compactLabels = false, columns = 'two' }) {
   const { theme } = useStore();
   if (!signals.length) return null;
-  return html`<div class="grid two">${groupSignals(signals).map((group) => {
+  return html`<div class=${`grid ${columns}`}>${groupSignals(signals).map((group) => {
     const unit = group[0].kind === 'number' ? group[0].unit || 'No unit' : group[0].label;
     const prepared = compactLabels ? group.map((s) => ({ ...s, chartLabel: s.label })) : group;
     return html`<div class="card" key=${group.map((s) => s.id).join('-')}>
@@ -96,13 +124,16 @@ export function DeviceCard({ device }) {
 }
 
 function PeripheralSummary({ device, p }) {
-  const signals = signalsOf(device.key, p.id).filter((s) => s.kind !== 'number' || s.unit).slice(0, 3);
+  const all = signalsOf(device.key, p.id);
+  const primary = all.filter((s) => s.primary);
+  const signals = all.filter((s) => s.kind !== 'number' || s.unit).slice(0, 3);
   return html`<div class="subcard">
     <div class="row between">
       <span class="peripheral-chip"><${PeripheralIcon} p=${p} size=${20} />${p.typeName || 'Unknown'} #${p.id}</span>
       <${StatusBadges} status=${p.status} />
     </div>
-    ${signals.length ? html`<div class="grid" style="grid-template-columns:repeat(${signals.length},1fr);gap:8px;margin-top:8px">
+    ${primary.length ? html`<div style="margin-top:8px"><${SummaryTable} signals=${primary} /></div>`
+    : signals.length ? html`<div class="grid" style="grid-template-columns:repeat(${signals.length},1fr);gap:8px;margin-top:8px">
       ${signals.map((s) => html`<${MiniSignal} signal=${s} />`)}</div>` : null}
   </div>`;
 }

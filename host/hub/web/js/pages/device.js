@@ -10,7 +10,7 @@ import { Value, progressOf } from '../components/value.js';
 import { SchemaForm, defaultOf } from '../components/form.js';
 import { rangeOf } from '../components/chart.js';
 import { ago, typeInfo, signalsOf, peripheralLabel } from '../schema.js';
-import { LiveTile, SignalCharts, run } from './common.js';
+import { LiveTile, SignalCharts, SummaryTable, run } from './common.js';
 
 const humanize = (name) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
 
@@ -118,14 +118,23 @@ function MonitoringCard({ device, p }) {
   useStore();
   const [range, setRange] = useState(parse().query.get('range') || '5m');
   const [hidden, setHidden] = useState(new Set());
+  const [detail, setDetail] = useState(parse().query.get('detail') === '1');
   const signals = signalsOf(device.key, p.id);
+  const primary = signals.filter((s) => s.primary);
+  const summary = primary.length > 0 && !detail;
   const shown = signals.filter((s) => !hidden.has(s.id));
   const toggle = (id) => setHidden((h) => { const n = new Set(h); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const switchView = () => { setDetail(!detail); setQuery({ detail: detail ? null : '1' }); };
   return html`<${Card} title="Monitoring" icon="activity" actions=${html`
       ${p.monitoringAt ? html`<span class="small faint">last publication ${ago(p.monitoringAt)}</span>` : null}
       <${Segmented} value=${range} onChange=${(r) => { setRange(r); setQuery({ range: r }); }}
-        options=${[['5m', 'Live'], ['15m', '15m'], ['1h', '1h'], ['6h', '6h'], ['24h', '24h'], ['7d', '7d']]} />`}>
-    ${signals.length ? html`<div class="stack">
+        options=${[['5m', 'Live'], ['15m', '15m'], ['1h', '1h'], ['6h', '6h'], ['24h', '24h'], ['7d', '7d']]} />
+      ${primary.length ? html`<${Button} icon=${detail ? 'grid' : 'layers'} onClick=${switchView}>${detail ? 'Summary' : 'Details'}<//>` : null}`}>
+    ${summary ? html`<div class="stack">
+        <${SummaryTable} signals=${primary} />
+        <${SignalCharts} signals=${primary} range=${rangeOf(range)} height=${200} compactLabels=${true} columns="three" />
+      </div>`
+    : signals.length ? html`<div class="stack">
         <div class="live-values">${signals.map((s) => html`<${LiveTile} signal=${s} selected=${!hidden.has(s.id)} onClick=${() => toggle(s.id)} />`)}</div>
         <div class="small faint">Click a value to hide/show it in the charts. Drag on a chart to zoom, double-click to reset.</div>
         <${SignalCharts} signals=${shown} range=${rangeOf(range)} compactLabels=${true} />
@@ -140,8 +149,12 @@ function PeripheralPanel({ device, p }) {
     return html`<${Card} title=${peripheralLabel(p)}><${Empty} icon="alert" title="Unknown peripheral type">
       Type ${p.type ?? '?'} is not described in this hub build. Add it to <code>dex::Peripherals</code> and rebuild.<//>
       <pre class="code">${JSON.stringify(p, null, 2)}</pre><//>`;
+  // A peripheral with primary signals is read for its values: show them first.
+  const monitoring = type.features.monitoring ? html`<${MonitoringCard} key=${`${device.key}-${p.id}-m`} device=${device} p=${p} />` : null;
+  const first = monitoring && signalsOf(device.key, p.id).some((s) => s.primary);
   return html`<div class="stack">
     <div class="row muted small"><strong>${type.name}</strong> — ${type.description}</div>
+    ${first ? monitoring : null}
     <div class="grid two">
       <${StatusCard} device=${device} p=${p} type=${type} />
       <div class="stack">
@@ -149,7 +162,7 @@ function PeripheralPanel({ device, p }) {
         ${type.features.action ? html`<${ActionsCard} device=${device} p=${p} type=${type} />` : null}
       </div>
     </div>
-    ${type.features.monitoring ? html`<${MonitoringCard} key=${`${device.key}-${p.id}-m`} device=${device} p=${p} />` : null}
+    ${first ? null : monitoring}
   </div>`;
 }
 

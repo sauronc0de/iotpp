@@ -35,6 +35,8 @@ json signal_json(const Signal &signal)
     out["unit"] = signal.unit;
   if(!signal.enumName.empty())
     out["enum"] = signal.enumName;
+  if(signal.primary)
+    out["primary"] = true;
   return out;
 }
 } // namespace reflect
