@@ -1,7 +1,7 @@
 // Building blocks shared by several pages.
-import { html, useState } from '/vendor/preact.js';
+import { html } from '/vendor/preact.js';
 import { useStore, useLive, lastValue, state } from '../store.js';
-import { api, command } from '../api.js';
+import { command } from '../api.js';
 import { toast } from '../components/toasts.js';
 import { Icon } from '../components/icons.js';
 import { DeviceAvatar, PeripheralIcon, StatusBadges, Badge } from '../components/ui.js';
@@ -55,32 +55,7 @@ export function splitLabel(label) {
   return at < 0 ? ['', label] : [label.slice(0, at), label.slice(at + 3)];
 }
 
-// Row name of a summary table; with `editable`, click to rename it on the hub.
-function RowName({ signal, editable }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-  const shown = splitLabel(signal.label)[0];
-  const original = splitLabel(signal.baseLabel || signal.label)[0];
-  if (!editable) return html`<th>${shown}</th>`;
-  const save = async () => {
-    const labels = structuredClone(state.devices[signal.device]?.labels || {});
-    const names = (labels[signal.peripheral] ||= {});
-    const name = draft.trim();
-    if (name && name !== original) names[original] = name; else delete names[original];
-    try {
-      await api(`/devices/${encodeURIComponent(signal.device)}`, { method: 'PATCH', body: { labels } });
-      setEditing(false);
-    } catch (error) { toast({ severity: 'error', title: 'Rename failed', detail: error.message, ttl: 7000 }); }
-  };
-  return editing
-    ? html`<th><input class="row-name" value=${draft} placeholder=${original} autofocus
-        onInput=${(e) => setDraft(e.target.value)} onBlur=${save}
-        onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') setEditing(false); }} /></th>`
-    : html`<th class="row-name" title=${`${original} · click to rename`} onClick=${() => { setDraft(shown); setEditing(true); }}>
-        ${shown}<${Icon} name="edit" size=${11} /></th>`;
-}
-
-export function SummaryTable({ signals, editable = false }) {
+export function SummaryTable({ signals }) {
   useLive();
   const rows = new Map();
   const columns = [];
@@ -94,7 +69,7 @@ export function SummaryTable({ signals, editable = false }) {
   return html`<table class="summary">
     <thead><tr>${named ? html`<th></th>` : null}${columns.map((c) => html`<th>${c}</th>`)}</tr></thead>
     <tbody>${[...rows].map(([row, cells]) => html`<tr>
-      ${named ? html`<${RowName} signal=${[...cells.values()][0]} editable=${editable && !row.startsWith('Total')} />` : null}
+      ${named ? html`<th>${row}</th>` : null}
       ${columns.map((c) => { const s = cells.get(c); const last = s && lastValue(s.id);
         return html`<td class="num" title=${last ? new Date(last.t).toLocaleString() : ''}>${s && last ? formatSignal(s, last.v) : '—'}</td>`; })}
     </tr>`)}</tbody>
