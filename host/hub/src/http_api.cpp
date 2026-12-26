@@ -142,7 +142,11 @@ void HttpApi::routes()
         }));
 
   s.Patch("/api/devices/:key", guarded([this](const Request &req, Response &res) {
-            if(!devices_.rename(req.path_params.at("key"), body_of(req).value("name", std::string())))
+            const auto body = body_of(req);
+            const auto &key = req.path_params.at("key");
+            if((body.contains("name") || !body.contains("labels")) && !devices_.rename(key, body.value("name", std::string())))
+              throw std::out_of_range("Unknown device");
+            if(body.contains("labels") && !devices_.set_labels(key, body["labels"]))
               throw std::out_of_range("Unknown device");
             send_json(res, *devices_.get(req.path_params.at("key")));
           }));

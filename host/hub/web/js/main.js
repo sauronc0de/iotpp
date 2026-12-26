@@ -46,7 +46,7 @@ function App() {
   const route = useRoute();
   const unread = (s.counts.notification || 0) + (s.counts.error || 0) + (s.counts.warning || 0);
   useEffect(() => { document.title = unread ? `(${unread}) iotpp hub` : 'iotpp hub'; }, [unread]);
-  useEffect(() => rebuildSignals(), [Object.values(s.devices).map((d) => d.name + d.peripherals.length).join()]);
+  useEffect(() => rebuildSignals(), [Object.values(s.devices).map((d) => d.name + d.peripherals.length + JSON.stringify(d.labels || {})).join()]);
 
   const [page, ...params] = route.parts;
   const device = page === 'device' ? s.devices[params[0]] : null;

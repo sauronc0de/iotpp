@@ -131,7 +131,7 @@ function MonitoringCard({ device, p }) {
         options=${[['5m', 'Live'], ['15m', '15m'], ['1h', '1h'], ['6h', '6h'], ['24h', '24h'], ['7d', '7d']]} />
       ${primary.length ? html`<${Button} icon=${detail ? 'grid' : 'layers'} onClick=${switchView}>${detail ? 'Summary' : 'Details'}<//>` : null}`}>
     ${summary ? html`<div class="stack">
-        <${SummaryTable} signals=${primary} />
+        <${SummaryTable} signals=${primary} editable=${true} />
         <${SignalCharts} signals=${primary} range=${rangeOf(range)} height=${200} compactLabels=${true} columns="three" />
       </div>`
     : signals.length ? html`<div class="stack">

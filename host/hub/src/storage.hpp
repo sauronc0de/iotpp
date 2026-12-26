@@ -39,6 +39,7 @@ struct DeviceRow
   std::string host;
   int port = 0;
   std::string name;
+  std::string labels = "{}"; // JSON {"<peripheral>": {"<label part>": "<name>"}}: user names for signal rows.
 };
 
 struct Sample
@@ -86,7 +87,8 @@ public:
   int ack(const std::vector<std::int64_t> &ids); // Empty = all.
   json event_counts();
 
-  void save_device(const DeviceRow &device);
+  void save_device(const DeviceRow &device); // Labels are kept: set_labels changes them.
+  void set_labels(const std::string &key, const std::string &labels);
   void remove_device(const std::string &key);
   // Moves everything stored under `from` (row, signals, samples, events) to `to`,
   // merging signals both have. The name of `from` is kept if `to` has none.

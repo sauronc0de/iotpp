@@ -76,6 +76,9 @@ DeviceManager::DeviceManager(Storage &storage, EventBus &bus, DeviceOptions opti
       Device device;
       device.key = row.key;
       device.name = row.name;
+      device.labels = json::parse(row.labels, nullptr, false);
+      if(!device.labels.is_object())
+        device.labels = json::object();
       device.endpoint = *endpoint;
       devices_.emplace(row.key, std::move(device));
     }
@@ -149,6 +152,8 @@ DeviceManager::Device &DeviceManager::identify(Device &device)
   {
     board.key = key;
     board.name = provisional ? device.name : "";
+    if(provisional)
+      board.labels = device.labels;
   }
   else if(board.addressLost || board.endpoint.address() != address)
     emit(board, -1, "info", "Address changed",
@@ -261,6 +266,31 @@ bool DeviceManager::rename(const std::string &key, const std::string &name)
     return false;
   it->second.name = name;
   storage_.save_device({key, it->second.endpoint.address(), it->second.endpoint.port, name});
+  publish_device(it->second);
+  return true;
+}
+
+bool DeviceManager::set_labels(const std::string &key, const json &labels)
+{
+  if(!labels.is_object())
+    throw reflect::Error("labels: object expected");
+  json clean = json::object();
+  for(const auto &[peripheral, names] : labels.items())
+  {
+    if(!names.is_object())
+      throw reflect::Error("labels." + peripheral + ": object expected");
+    for(const auto &[original, name] : names.items())
+      if(!name.is_string())
+        throw reflect::Error("labels." + peripheral + "." + original + ": string expected");
+      else if(const auto text = name.get<std::string>(); !text.empty() && text != original)
+        clean[peripheral][original] = text.substr(0, 48);
+  }
+  std::lock_guard lock(mutex_);
+  const auto it = devices_.find(key);
+  if(it == devices_.end())
+    return false;
+  it->second.labels = clean;
+  storage_.set_labels(key, clean.dump());
   publish_device(it->second);
   return true;
 }
@@ -743,6 +773,7 @@ json DeviceManager::device_json(const Device &device) const
               {"mac", mac.empty() ? json() : json(mac)},
               {"addressLost", device.addressLost},
               {"name", device.name},
+              {"labels", device.labels},
               {"host", device.endpoint.address()},
               {"port", device.endpoint.port},
               {"online", device.online},

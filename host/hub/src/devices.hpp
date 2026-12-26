@@ -47,6 +47,8 @@ public:
   std::optional<json> get(const std::string &key);
   json add(const std::string &host, std::uint16_t port, const std::string &name);
   bool rename(const std::string &key, const std::string &name);
+  // Replaces the user names of signal rows ({"<peripheral>": {"Channel 1": "Kitchen"}}).
+  bool set_labels(const std::string &key, const json &labels);
   bool remove(const std::string &key);
   void discover();
   void refresh(const std::string &key);
@@ -76,6 +78,7 @@ private:
   struct Device
   {
     std::string key, name;
+    json labels = json::object(); // See DeviceRow::labels.
     Endpoint endpoint;
     bool online = false;
     int failures = 0;

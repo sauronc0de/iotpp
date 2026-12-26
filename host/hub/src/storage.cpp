@@ -102,6 +102,14 @@ Storage::Storage(const std::string &path)
       severity TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, acked INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
   )sql");
+  bool hasLabels = false;
+  {
+    Statement columns(db_, "PRAGMA table_info(devices)");
+    while(columns.step())
+      hasLabels = hasLabels || columns.text(1) == "labels";
+  }
+  if(!hasLabels)
+    exec("ALTER TABLE devices ADD COLUMN labels TEXT NOT NULL DEFAULT '{}'");
 }
 
 Storage::~Storage() { sqlite3_close(db_); }
@@ -301,6 +309,12 @@ void Storage::save_device(const DeviceRow &device)
   s.bind(device.key, device.host, device.port, device.name).run();
 }
 
+void Storage::set_labels(const std::string &key, const std::string &labels)
+{
+  std::lock_guard lock(mutex_);
+  Statement(db_, "UPDATE devices SET labels = ? WHERE key = ?").bind(labels, key).run();
+}
+
 void Storage::remove_device(const std::string &key)
 {
   std::lock_guard lock(mutex_);
@@ -326,9 +340,10 @@ void Storage::merge_device(const std::string &from, const std::string &to)
     // The rest simply changes owner.
     Statement(db_, "UPDATE signals SET device = ?2 WHERE device = ?1").bind(from, to).run();
     Statement(db_, "UPDATE events SET device = ?2 WHERE device = ?1").bind(from, to).run();
-    Statement(db_, "INSERT INTO devices(key, host, port, name) SELECT ?2, host, port, name FROM devices WHERE key = ?1 "
-                   "ON CONFLICT(key) DO UPDATE SET name = CASE WHEN devices.name = '' THEN excluded.name "
-                   "ELSE devices.name END").bind(from, to).run();
+    Statement(db_, "INSERT INTO devices(key, host, port, name, labels) SELECT ?2, host, port, name, labels FROM devices "
+                   "WHERE key = ?1 ON CONFLICT(key) DO UPDATE SET name = CASE WHEN devices.name = '' THEN excluded.name "
+                   "ELSE devices.name END, labels = CASE WHEN devices.labels = '{}' THEN excluded.labels "
+                   "ELSE devices.labels END").bind(from, to).run();
     Statement(db_, "DELETE FROM devices WHERE key = ?1").bind(from).run();
     exec("COMMIT");
   }
@@ -343,10 +358,10 @@ void Storage::merge_device(const std::string &from, const std::string &to)
 std::vector<DeviceRow> Storage::devices()
 {
   std::lock_guard lock(mutex_);
-  Statement s(db_, "SELECT key, host, port, name FROM devices ORDER BY key");
+  Statement s(db_, "SELECT key, host, port, name, labels FROM devices ORDER BY key");
   std::vector<DeviceRow> out;
   while(s.step())
-    out.push_back({s.text(0), s.text(1), static_cast<int>(s.integer(2)), s.text(3)});
+    out.push_back({s.text(0), s.text(1), static_cast<int>(s.integer(2)), s.text(3), s.text(4)});
   return out;
 }
 

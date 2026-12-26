@@ -34,10 +34,13 @@ export function rebuildSignals() {
     const meta = type?.signals?.find((m) => m.key === s.key) ?? { label: s.key, kind: 'number' };
     const device = deviceName(s.device);
     const typeName = type?.name ?? `Type ${s.type}`;
+    // User names for label parts ("Channel 1" -> "Kitchen"), stored per device on the hub.
+    const names = state.devices[s.device]?.labels?.[s.peripheral] || {};
+    const label = meta.label.split(' › ').map((part) => names[part] || part).join(' › ');
     return {
-      ...meta, id: s.id, key: s.key, device: s.device, peripheral: s.peripheral, type: s.type,
+      ...meta, label, baseLabel: meta.label, id: s.id, key: s.key, device: s.device, peripheral: s.peripheral, type: s.type,
       deviceName: device, typeName, source: `${device} · ${typeName} #${s.peripheral}`,
-      fullLabel: `${device} · ${typeName} #${s.peripheral} · ${meta.label}`,
+      fullLabel: `${device} · ${typeName} #${s.peripheral} · ${label}`,
     };
   });
   update({ signals, signalsById: new Map(signals.map((s) => [s.id, s])) });
